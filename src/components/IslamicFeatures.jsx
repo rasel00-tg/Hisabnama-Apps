@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useContext, useMemo } from 'react';
+import React, { useState, useEffect, useContext, useMemo, useCallback, useRef, memo } from 'react';
+import { createPortal } from 'react-dom';
 import { getRamadanInfo, getNextEidCountdown, toBengaliNumber } from '../utils/bengaliUtils';
 import { districts } from '../data/districts';
 import { MapPin, Clock, Moon, Lock, Unlock, Search, Target, Home, Star, Heart, Shield, Calendar, ArrowLeft, ChevronRight, Info, Settings, Sliders, CheckCircle2, RotateCcw, Save, X as CloseIcon, Bell, Check } from 'lucide-react';
@@ -7,7 +8,141 @@ import { Geolocation } from '@capacitor/geolocation';
 import { Capacitor } from '@capacitor/core';
 import { AppContext } from '../context/AppContext';
 import { motion, AnimatePresence } from 'framer-motion';
-import { schedulePrayerNotifications } from '../utils/notificationService';
+import {
+    schedulePrayerNotifications,
+    loadRamadanSettings,
+    saveRamadanSettings,
+    scheduleRamadanNotifications,
+    cancelRamadanNotifications,
+    resolveEffectiveRamadanDayTimes,
+} from '../utils/notificationService';
+import { getDynamicRamadanEidState } from '../utils/hijriCalendarUtils';
+import RamadanEidSmartCard from './RamadanEidSmartCard';
+import RamadanSchedulePanel from './RamadanSchedulePanel';
+import CustomRamadanTimerPage, { RamadanNotStartedWarningModal } from './CustomRamadanTimerPage';
+import {
+    getWaqtIcon,
+    LocationPinColorIcon,
+    CustomSettingsClockIcon,
+    RakaatBookIcon,
+    NiyatDomeIcon,
+    MeaningBadgeIcon,
+} from './PrayerIcons';
+
+const WAQT_NAME_FONT = "'AlinurTotsomo', 'Alinur Totsomo', 'Hind Siliguri', sans-serif";
+
+// Helper: Format Jamaat time strictly in English digits (0-9) e.g. "05:20 AM"
+const formatEnglishTime = (dateObj) => {
+    if (!dateObj) return '--:--';
+    const raw = dateObj.toLocaleTimeString('en-US', {
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true,
+    });
+    const bnToEn = { '০': '0', '১': '1', '২': '2', '৩': '3', '৪': '4', '৫': '5', '৬': '6', '৭': '7', '৮': '8', '৯': '9' };
+    return raw.replace(/[০-৯]/g, (d) => bnToEn[d] || d);
+};
+
+// Isolated Memoized Countdown Digit Boxes (Frosted Dark Glass with Subtle Gold Border)
+const CountdownDigitBoxes = memo(({ hrVal, minVal, secVal, language, t }) => (
+    <div className="flex items-center justify-center space-x-2 sm:space-x-3 w-full max-w-xs mx-auto">
+        <div className="bg-black/30 backdrop-blur-sm rounded-2xl py-2 px-3 sm:py-2.5 sm:px-4 border border-amber-200/20 text-center flex-1 shadow-inner">
+            <span className="text-2xl sm:text-3xl font-black font-mono leading-none block text-white tabular-nums drop-shadow-xs">
+                {language === 'bn' ? toBengaliNumber(hrVal) : hrVal}
+            </span>
+            <span className="text-[10px] font-bold text-[#FDE68A]/85 block uppercase mt-1">{t.hr}</span>
+        </div>
+        <span className="font-black text-[#FDE68A]/75 text-lg sm:text-xl">:</span>
+        <div className="bg-black/30 backdrop-blur-sm rounded-2xl py-2 px-3 sm:py-2.5 sm:px-4 border border-amber-200/20 text-center flex-1 shadow-inner">
+            <span className="text-2xl sm:text-3xl font-black font-mono leading-none block text-white tabular-nums drop-shadow-xs">
+                {language === 'bn' ? toBengaliNumber(minVal) : minVal}
+            </span>
+            <span className="text-[10px] font-bold text-[#FDE68A]/85 block uppercase mt-1">{t.min}</span>
+        </div>
+        <span className="font-black text-[#FDE68A]/75 text-lg sm:text-xl">:</span>
+        <div className="bg-black/30 backdrop-blur-sm rounded-2xl py-2 px-3 sm:py-2.5 sm:px-4 border border-amber-200/20 text-center flex-1 shadow-inner">
+            <span className="text-2xl sm:text-3xl font-black font-mono leading-none block text-[#FDE68A] tabular-nums drop-shadow-xs">
+                {language === 'bn' ? toBengaliNumber(secVal) : secVal}
+            </span>
+            <span className="text-[10px] font-bold text-[#FDE68A]/85 block uppercase mt-1">{t.sec}</span>
+        </div>
+    </div>
+));
+
+// Memoized Waqt Card for 60fps smooth list rendering
+const WaqtCardItem = memo(({ p, themeObj, isCurrentActive, isNextUpcoming, isPassed, isFuture, remainingText, formattedTimeStr, language, onSelect }) => (
+    <button
+        type="button"
+        onClick={() => onSelect(p)}
+        style={{
+            touchAction: 'manipulation',
+            WebkitTapHighlightColor: 'transparent',
+            transition: 'transform 80ms ease-out, box-shadow 150ms ease-out',
+        }}
+        className={`w-full flex items-center justify-between py-3 px-3.5 sm:py-3.5 sm:px-4 rounded-2xl border flex-shrink-0 relative overflow-hidden group cursor-pointer active:scale-[0.975] ${
+            isCurrentActive
+                ? `${themeObj.activeBg} ring-2 ring-white/40 shadow-lg scale-[1.01]`
+                : `${themeObj.bg} ${themeObj.text} shadow-xs hover:shadow-sm`
+        }`}
+    >
+        {/* Left Accent Strip */}
+        <div className={`absolute top-0 left-0 w-1.5 h-full ${isCurrentActive ? 'bg-white/95' : themeObj.accentBar}`} />
+
+        <div className="flex items-center space-x-3 min-w-0 pl-1">
+            <div className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 shadow-xs border ${
+                isCurrentActive
+                    ? 'bg-white/95 border-white/50 shadow-md'
+                    : 'bg-white/95 dark:bg-gray-900/90 border-white/80 dark:border-gray-700/70'
+            }`}>
+                {getWaqtIcon(p.id, 28)}
+            </div>
+            <div className="text-left min-w-0">
+                <div className="flex items-center space-x-2">
+                    <span
+                        style={{ fontFamily: WAQT_NAME_FONT }}
+                        className={`font-bold text-lg sm:text-[19px] block leading-tight tracking-wide truncate ${
+                            isCurrentActive ? 'text-white drop-shadow-xs' : themeObj.nameColor
+                        }`}
+                    >
+                        {p.name}
+                    </span>
+                    {isPassed && (
+                        <span className="inline-flex items-center space-x-1 px-1.5 py-0.5 rounded-md bg-emerald-500/15 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-[10px] sm:text-xs font-bold">
+                            <CheckCircle2 size={11} className="text-emerald-600 dark:text-emerald-400" />
+                            <span>{language === 'bn' ? 'অতিক্রান্ত' : 'Passed'}</span>
+                        </span>
+                    )}
+                </div>
+
+                <div className="flex items-center space-x-1 mt-0.5">
+                    {isCurrentActive ? (
+                        <div className="inline-flex items-center space-x-1 text-[10px] sm:text-xs font-bold opacity-95 text-emerald-100">
+                            <Clock size={11} />
+                            <span>{language === 'bn' ? 'ওয়াক্ত চলছে' : 'Active'}</span>
+                            {remainingText && <span>({remainingText})</span>}
+                        </div>
+                    ) : isNextUpcoming ? (
+                        <div className="inline-flex items-center space-x-1 text-[10px] sm:text-xs font-bold text-amber-700 dark:text-amber-300 bg-amber-400/20 px-1.5 py-0.5 rounded">
+                            <Clock size={11} />
+                            <span>{remainingText || (language === 'bn' ? 'আসন্ন ওয়াক্ত' : 'Upcoming')}</span>
+                        </div>
+                    ) : isFuture ? (
+                        <span className="text-[10px] sm:text-xs font-medium text-gray-500 dark:text-gray-400">
+                            {language === 'bn' ? 'রাকাত ও নিয়ত দেখুন' : 'Tap for Rakaat & Niyat'}
+                        </span>
+                    ) : null}
+                </div>
+            </div>
+        </div>
+
+        <div className="flex items-center space-x-2 shrink-0">
+            <span className={`font-black text-base sm:text-lg tabular-nums font-sans ${isCurrentActive ? 'text-white' : themeObj.timeText}`}>
+                {formattedTimeStr}
+            </span>
+            <ChevronRight size={16} className={`opacity-50 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all ${isCurrentActive ? 'text-white' : 'text-gray-400'}`} />
+        </div>
+    </button>
+));
 
 const districtSlugs = {
     'ঢাকা': 'dhaka', 'ফরিদপুর': 'faridpur', 'গাজীপুর': 'gazipur', 'গোপালগঞ্জ': 'gopalganj',
@@ -443,53 +578,53 @@ const IslamicFeatures = ({ onBack }) => {
     const ramadanInfo = useMemo(() => getRamadanInfo(), [currentTime.toDateString()]);
 
     const prayers = useMemo(() => [
-        { id: 'fajr', name: language === 'bn' ? 'ফজর' : 'Fajr', time: scheduleTimes.fajr, icon: <Star size={17} /> },
-        { id: 'dhuhr', name: language === 'bn' ? 'জোহর' : 'Dhuhr', time: scheduleTimes.dhuhr, icon: <Home size={17} /> },
-        { id: 'asr', name: language === 'bn' ? 'আছর' : 'Asr', time: scheduleTimes.asr, icon: <Target size={17} /> },
-        { id: 'maghrib', name: language === 'bn' ? 'মাগরিব' : 'Maghrib', time: scheduleTimes.maghrib, icon: <Moon size={17} /> },
-        { id: 'isha', name: language === 'bn' ? 'এশা' : 'Isha', time: scheduleTimes.isha, icon: <Shield size={17} /> },
+        { id: 'fajr', name: language === 'bn' ? 'ফজর' : 'Fajr', time: scheduleTimes.fajr, icon: getWaqtIcon('fajr', 24) },
+        { id: 'dhuhr', name: language === 'bn' ? 'জোহর' : 'Dhuhr', time: scheduleTimes.dhuhr, icon: getWaqtIcon('dhuhr', 24) },
+        { id: 'asr', name: language === 'bn' ? 'আছর' : 'Asr', time: scheduleTimes.asr, icon: getWaqtIcon('asr', 24) },
+        { id: 'maghrib', name: language === 'bn' ? 'মাগরিব' : 'Maghrib', time: scheduleTimes.maghrib, icon: getWaqtIcon('maghrib', 24) },
+        { id: 'isha', name: language === 'bn' ? 'এশা' : 'Isha', time: scheduleTimes.isha, icon: getWaqtIcon('isha', 24) },
     ], [scheduleTimes, language]);
 
     const prayerThemes = useMemo(() => ({
         fajr: {
-            bg: 'bg-cyan-50/70 dark:bg-cyan-950/25 border-cyan-200/70 dark:border-cyan-800/40 hover:border-cyan-300',
-            activeBg: 'bg-gradient-to-r from-cyan-600 via-teal-600 to-emerald-700 text-white shadow-md shadow-cyan-600/30',
-            iconBg: 'bg-cyan-500/15 text-cyan-700 dark:text-cyan-300',
-            activeIconBg: 'bg-white/20 text-white',
-            text: 'text-cyan-950 dark:text-cyan-100',
-            timeText: 'text-cyan-900 dark:text-cyan-200'
+            bg: 'bg-sky-50/85 dark:bg-sky-950/30 border-sky-200/80 dark:border-sky-800/50 hover:border-sky-300',
+            activeBg: 'bg-gradient-to-r from-sky-600 via-cyan-600 to-teal-700 text-white shadow-sky-600/30',
+            accentBar: 'bg-gradient-to-b from-sky-400 to-amber-400',
+            nameColor: 'text-sky-900 dark:text-sky-200',
+            text: 'text-sky-950 dark:text-sky-100',
+            timeText: 'text-sky-800 dark:text-sky-200'
         },
         dhuhr: {
-            bg: 'bg-amber-50/70 dark:bg-amber-950/25 border-amber-200/70 dark:border-amber-800/40 hover:border-amber-300',
-            activeBg: 'bg-gradient-to-r from-amber-600 via-orange-600 to-amber-700 text-white shadow-md shadow-amber-600/30',
-            iconBg: 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
-            activeIconBg: 'bg-white/20 text-white',
+            bg: 'bg-amber-50/85 dark:bg-amber-950/30 border-amber-200/80 dark:border-amber-800/50 hover:border-amber-300',
+            activeBg: 'bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 text-white shadow-amber-500/30',
+            accentBar: 'bg-gradient-to-b from-amber-400 to-yellow-500',
+            nameColor: 'text-amber-900 dark:text-amber-200',
             text: 'text-amber-950 dark:text-amber-100',
-            timeText: 'text-amber-900 dark:text-amber-200'
+            timeText: 'text-amber-800 dark:text-amber-200'
         },
         asr: {
-            bg: 'bg-orange-50/70 dark:bg-orange-950/25 border-orange-200/70 dark:border-orange-800/40 hover:border-orange-300',
-            activeBg: 'bg-gradient-to-r from-orange-600 via-amber-700 to-orange-800 text-white shadow-md shadow-orange-600/30',
-            iconBg: 'bg-orange-500/15 text-orange-700 dark:text-orange-300',
-            activeIconBg: 'bg-white/20 text-white',
+            bg: 'bg-orange-50/85 dark:bg-orange-950/30 border-orange-200/80 dark:border-orange-800/50 hover:border-orange-300',
+            activeBg: 'bg-gradient-to-r from-orange-500 via-amber-600 to-orange-700 text-white shadow-orange-500/30',
+            accentBar: 'bg-gradient-to-b from-orange-400 to-amber-500',
+            nameColor: 'text-orange-900 dark:text-orange-200',
             text: 'text-orange-950 dark:text-orange-100',
-            timeText: 'text-orange-900 dark:text-orange-200'
+            timeText: 'text-orange-800 dark:text-orange-200'
         },
         maghrib: {
-            bg: 'bg-rose-50/70 dark:bg-rose-950/25 border-rose-200/70 dark:border-rose-800/40 hover:border-rose-300',
-            activeBg: 'bg-gradient-to-r from-rose-600 via-pink-700 to-purple-800 text-white shadow-md shadow-rose-600/30',
-            iconBg: 'bg-rose-500/15 text-rose-700 dark:text-rose-300',
-            activeIconBg: 'bg-white/20 text-white',
+            bg: 'bg-rose-50/85 dark:bg-rose-950/30 border-rose-200/80 dark:border-rose-800/50 hover:border-rose-300',
+            activeBg: 'bg-gradient-to-r from-rose-600 via-pink-600 to-rose-700 text-white shadow-rose-600/30',
+            accentBar: 'bg-gradient-to-b from-rose-500 to-orange-500',
+            nameColor: 'text-rose-900 dark:text-rose-200',
             text: 'text-rose-950 dark:text-rose-100',
-            timeText: 'text-rose-900 dark:text-rose-200'
+            timeText: 'text-rose-800 dark:text-rose-200'
         },
         isha: {
-            bg: 'bg-indigo-50/70 dark:bg-indigo-950/25 border-indigo-200/70 dark:border-indigo-800/40 hover:border-indigo-300',
-            activeBg: 'bg-gradient-to-r from-indigo-700 via-blue-800 to-slate-900 text-white shadow-md shadow-indigo-600/30',
-            iconBg: 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300',
-            activeIconBg: 'bg-white/20 text-white',
+            bg: 'bg-indigo-50/85 dark:bg-indigo-950/30 border-indigo-200/80 dark:border-indigo-800/50 hover:border-indigo-300',
+            activeBg: 'bg-gradient-to-r from-indigo-700 via-blue-800 to-slate-900 text-white shadow-indigo-600/30',
+            accentBar: 'bg-gradient-to-b from-indigo-500 to-blue-600',
+            nameColor: 'text-indigo-900 dark:text-indigo-200',
             text: 'text-indigo-950 dark:text-indigo-100',
-            timeText: 'text-indigo-900 dark:text-indigo-200'
+            timeText: 'text-indigo-800 dark:text-indigo-200'
         }
     }), []);
 
@@ -739,64 +874,91 @@ const IslamicFeatures = ({ onBack }) => {
         cancel: 'Cancel'
     };
 
-    if (selectedPrayer) {
-        const data = prayerMetaData[selectedPrayer.id];
-        return (
-            <motion.div
-                initial={{ opacity: 0, x: 20 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: -20 }}
-                className="space-y-6 pb-24"
-            >
-                <div className="flex items-center space-x-4 mb-4">
-                    <button
-                        onClick={() => setSelectedPrayer(null)}
-                        className="p-3 bg-white dark:bg-gray-800 rounded-2xl shadow-lg text-emerald-600 dark:text-emerald-400 active:scale-95 transition-all"
-                    >
-                        <ArrowLeft size={22} />
-                    </button>
-                    <div>
-                        <h2 className="text-2xl font-black text-emerald-800 dark:text-white">{selectedPrayer.name}</h2>
-                        <p className="text-emerald-600 dark:text-emerald-400 font-bold">{t.rakat}</p>
-                    </div>
-                </div>
+    const handleSelectPrayer = useCallback((p) => {
+        setSelectedPrayer(p);
+    }, []);
 
-                <div className="glass-card p-6 sm:p-8 rounded-[2.5rem] bg-white dark:bg-gray-800 shadow-2xl border-none space-y-6">
-                    <div className="space-y-2">
-                        <div className="flex items-center space-x-2 text-emerald-600 dark:text-emerald-400 font-black uppercase tracking-widest text-xs">
-                            <Info size={14} />
-                            <span>{t.rakat}</span>
-                        </div>
-                        <p className="text-xl font-bold text-gray-800 dark:text-white leading-relaxed">
-                            {data.rakat}
-                        </p>
-                    </div>
+    // 2-Slide Hero Carousel state (0 = Live Waqt Timer, 1 = Ramadan & Eid Smart Card)
+    const [activeHeroSlide, setActiveHeroSlide] = useState(0);
+    const heroCarouselRef = useRef(null);
 
-                    <div className="space-y-4">
-                        <div className="flex items-center space-x-2 text-emerald-600 dark:text-emerald-400 font-black uppercase tracking-widest text-xs">
-                            <Moon size={14} />
-                            <span>{t.niyat}</span>
-                        </div>
-                        <div className="bg-emerald-50 dark:bg-emerald-900/20 p-6 rounded-3xl border border-emerald-100 dark:border-emerald-800/50">
-                            <p className="text-2xl font-bold text-emerald-900 dark:text-emerald-100 leading-loose text-center font-arabic" dir="rtl">
-                                {data.niyat}
-                            </p>
-                        </div>
-                    </div>
+    // Custom Ramadan Sehri/Iftar Timers & Reminder state
+    const [ramadanSettings, setRamadanSettings] = useState(() => loadRamadanSettings());
+    const [showCustomRamadanPage, setShowCustomRamadanPage] = useState(false);
+    const [showRamadanWarningModal, setShowRamadanWarningModal] = useState(false);
 
-                    <div className="space-y-2">
-                        <div className="flex items-center space-x-2 text-emerald-600 dark:text-emerald-400 font-black uppercase tracking-widest text-xs">
-                            <Star size={14} />
-                            <span>{t.meaning}</span>
-                        </div>
-                        <p className="text-lg font-medium text-gray-600 dark:text-gray-300 leading-relaxed italic">
-                            "{data.meaning}"
-                        </p>
-                    </div>
-                </div>
-            </motion.div>
-        );
-    }
+    const { sehriDate: effectiveRamadanFajr, iftarDate: effectiveRamadanMaghrib } = useMemo(() => {
+        const today = new Date();
+        const rState = getDynamicRamadanEidState(today);
+        const dayNum = rState.isRamadan ? rState.ramadanDay : 1;
+        return resolveEffectiveRamadanDayTimes(ramadanSettings, dayNum, today, scheduleTimes.fajr, scheduleTimes.maghrib);
+    }, [ramadanSettings, scheduleTimes.fajr, scheduleTimes.maghrib, currentTime.toDateString()]);
+
+    const handleSaveRamadanSettings = useCallback(async (nextSettings) => {
+        setRamadanSettings(nextSettings);
+        saveRamadanSettings(nextSettings);
+        await scheduleRamadanNotifications(nextSettings, scheduleTimes.fajr, scheduleTimes.maghrib, selectedDistrict.offset, userCoords);
+    }, [scheduleTimes.fajr, scheduleTimes.maghrib, selectedDistrict.offset, userCoords]);
+
+    const handleResetRamadanSettings = useCallback(async (defaults) => {
+        setRamadanSettings(defaults);
+        saveRamadanSettings(defaults);
+        await cancelRamadanNotifications();
+    }, []);
+
+    const handleToggleSehriReminder = useCallback(async () => {
+        const rState = getDynamicRamadanEidState(new Date());
+        if (!rState.isRamadan) {
+            setShowRamadanWarningModal(true);
+            return;
+        }
+        const next = { ...ramadanSettings, sehriReminderEnabled: !ramadanSettings.sehriReminderEnabled };
+        setRamadanSettings(next);
+        saveRamadanSettings(next);
+        await scheduleRamadanNotifications(next, scheduleTimes.fajr, scheduleTimes.maghrib, selectedDistrict.offset, userCoords);
+    }, [ramadanSettings, scheduleTimes.fajr, scheduleTimes.maghrib, selectedDistrict.offset, userCoords]);
+
+    const handleToggleIftarReminder = useCallback(async () => {
+        const rState = getDynamicRamadanEidState(new Date());
+        if (!rState.isRamadan) {
+            setShowRamadanWarningModal(true);
+            return;
+        }
+        const next = { ...ramadanSettings, iftarReminderEnabled: !ramadanSettings.iftarReminderEnabled };
+        setRamadanSettings(next);
+        saveRamadanSettings(next);
+        await scheduleRamadanNotifications(next, scheduleTimes.fajr, scheduleTimes.maghrib, selectedDistrict.offset, userCoords);
+    }, [ramadanSettings, scheduleTimes.fajr, scheduleTimes.maghrib, selectedDistrict.offset, userCoords]);
+
+    const handleHeroScroll = useCallback(() => {
+        const el = heroCarouselRef.current;
+        if (!el || !el.clientWidth) return;
+        const idx = Math.round(el.scrollLeft / el.clientWidth);
+        if (idx !== activeHeroSlide) {
+            setActiveHeroSlide(idx);
+        }
+    }, [activeHeroSlide]);
+
+    const scrollToHeroSlide = useCallback((idx) => {
+        const el = heroCarouselRef.current;
+        if (!el) return;
+        setActiveHeroSlide(idx);
+        el.scrollTo({ left: idx * el.clientWidth, behavior: 'smooth' });
+    }, []);
+
+    // Lock background scroll while Full-Screen Rakaat Details or Custom Prayer Times page is open
+    const isFullScreenOverlayOpen = Boolean(selectedPrayer || showCustomTimeModal || showDistrictList);
+    useEffect(() => {
+        if (!isFullScreenOverlayOpen) return;
+        const prevBody = document.body.style.overflow;
+        const prevHtml = document.documentElement.style.overflow;
+        document.body.style.overflow = 'hidden';
+        document.documentElement.style.overflow = 'hidden';
+        return () => {
+            document.body.style.overflow = prevBody;
+            document.documentElement.style.overflow = prevHtml;
+        };
+    }, [isFullScreenOverlayOpen]);
 
     const countdownParts = countdownStr.split(':');
     const hrVal = countdownParts[0] || '00';
@@ -804,13 +966,82 @@ const IslamicFeatures = ({ onBack }) => {
     const secVal = countdownParts[2] || '00';
 
     return (
-        <div className="flex flex-col h-full max-w-lg mx-auto gap-3 sm:gap-3.5 pb-2 fade-in select-none">
-            {/* 1. TOP HERO SECTION: Expanded & Premium Live Timer Card */}
-            <div className="p-4 sm:p-5 rounded-[2rem] bg-gradient-to-br from-emerald-800 via-emerald-700 to-teal-950 dark:from-emerald-950 dark:via-emerald-900 dark:to-gray-950 text-white shadow-xl shadow-emerald-950/35 border border-emerald-500/25 relative overflow-hidden shrink-0">
-                {/* Islamic Ambient Glow Overlays */}
-                <div className="absolute -top-16 -right-16 w-52 h-52 bg-emerald-400/20 rounded-full blur-3xl pointer-events-none"></div>
-                <div className="absolute -bottom-16 -left-16 w-52 h-52 bg-teal-400/15 rounded-full blur-3xl pointer-events-none"></div>
-                <Moon className="absolute -bottom-6 -right-6 opacity-5 w-40 h-40 rotate-12 pointer-events-none" />
+        <div
+            style={{ overscrollBehavior: 'contain' }}
+            className="flex flex-col h-full max-w-lg mx-auto gap-3 sm:gap-3.5 pb-24 px-1 select-none"
+        >
+            {/* 1. TOP HERO CAROUSEL: 2-Slide Horizontal Swipe (Waqt Timer <-> Ramadan & Eid Smart Card) */}
+            <div className="w-full shrink-0">
+                <div
+                    ref={heroCarouselRef}
+                    onScroll={handleHeroScroll}
+                    style={{
+                        scrollSnapType: 'x mandatory',
+                        scrollBehavior: 'smooth',
+                        WebkitOverflowScrolling: 'touch',
+                        touchAction: 'pan-x pan-y',
+                    }}
+                    className="flex w-full overflow-x-auto no-scrollbar rounded-[2rem]"
+                >
+                    {/* SLIDE 1: Premium Islamic Night Sky Animated Live Timer Card */}
+                    <div
+                        style={{ scrollSnapAlign: 'center', border: '1px solid rgba(245, 197, 99, 0.28)' }}
+                        className="min-w-full flex-shrink-0 prayer-hero-animated p-4 sm:p-5 rounded-[2rem] text-white shadow-xl shadow-slate-950/50 relative overflow-hidden"
+                    >
+                {/* Decorative Islamic Animated Layer (z-0, pointer-events-none, 60fps GPU-only) */}
+                <div className="absolute inset-0 z-0 pointer-events-none overflow-hidden" aria-hidden="true">
+                    {/* Top Warm Antique Gold Arch/Dome Ambient Glow */}
+                    <div
+                        style={{ background: 'radial-gradient(ellipse at 50% -10%, rgba(245, 197, 99, 0.22) 0%, rgba(212, 175, 55, 0.06) 45%, transparent 72%)' }}
+                        className="absolute inset-0"
+                    />
+
+                    {/* Subtle Islamic 8-Point Star Geometric Arabesque Pattern (opacity ~0.07) */}
+                    <svg className="absolute inset-0 w-full h-full opacity-[0.075]" xmlns="http://www.w3.org/2000/svg">
+                        <defs>
+                            <pattern id="islamicStarPattern" width="44" height="44" patternUnits="userSpaceOnUse">
+                                <path d="M22 4L26 16L38 16L28 23L32 35L22 28L12 35L16 23L6 16L18 16Z" fill="none" stroke="#F5C563" strokeWidth="0.7" />
+                                <rect x="15" y="15" width="14" height="14" transform="rotate(45 22 22)" fill="none" stroke="#F5C563" strokeWidth="0.55" />
+                            </pattern>
+                        </defs>
+                        <rect width="100%" height="100%" fill="url(#islamicStarPattern)" />
+                    </svg>
+
+                    {/* Twinkling Subtle Night Sky Stars (Real tiny points, not AI sparkles) */}
+                    <span className="islamic-star-twinkle absolute top-14 left-[20%] w-1 h-1 rounded-full bg-[#FDE68A]" style={{ animationDelay: '0s', animationDuration: '3.6s' }} />
+                    <span className="islamic-star-twinkle absolute top-11 left-[34%] w-[3px] h-[3px] rounded-full bg-white" style={{ animationDelay: '1.1s', animationDuration: '4.4s' }} />
+                    <span className="islamic-star-twinkle absolute top-16 right-[32%] w-1 h-1 rounded-full bg-[#FDE68A]" style={{ animationDelay: '0.6s', animationDuration: '3.9s' }} />
+                    <span className="islamic-star-twinkle absolute top-12 right-[21%] w-[3px] h-[3px] rounded-full bg-amber-100" style={{ animationDelay: '1.8s', animationDuration: '4.6s' }} />
+                    <span className="islamic-star-twinkle absolute top-24 left-[14%] w-[2.5px] h-[2.5px] rounded-full bg-white/90" style={{ animationDelay: '2.3s', animationDuration: '3.4s' }} />
+                    <span className="islamic-star-twinkle absolute top-28 right-[13%] w-[3px] h-[3px] rounded-full bg-[#FDE68A]" style={{ animationDelay: '1.5s', animationDuration: '4.2s' }} />
+
+                    {/* Gently Swaying Golden Islamic Lantern (ফানুস) — Left clear area */}
+                    <div className="islamic-lantern-sway absolute top-11 left-3.5 opacity-80">
+                        <svg width="24" height="52" viewBox="0 0 24 52" fill="none" xmlns="http://www.w3.org/2000/svg">
+                            <line x1="12" y1="0" x2="12" y2="12" stroke="#F5C563" strokeWidth="1.2" strokeOpacity="0.85" />
+                            <path d="M8.5 14.5C8.5 12.6 10.1 11.2 12 11.2C13.9 11.2 15.5 12.6 15.5 14.5H8.5Z" fill="#D4AF37" />
+                            <path d="M6.5 15.5H17.5L15.5 34.5H8.5L6.5 15.5Z" fill="#F5C563" fillOpacity="0.22" stroke="#F5C563" strokeWidth="1.2" />
+                            <ellipse cx="12" cy="25" rx="2.6" ry="5.5" fill="#FDE68A" fillOpacity="0.85" />
+                            <path d="M8 35H16L13.5 39H10.5L8 35Z" fill="#D4AF37" />
+                            <circle cx="12" cy="41.5" r="1.4" fill="#FDE68A" />
+                        </svg>
+                    </div>
+
+                    {/* Soft Glowing Golden Crescent — Right clear area */}
+                    <div className="islamic-crescent-glow absolute top-12 right-4">
+                        <svg width="26" height="26" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg">
+                            <path d="M16.8 4.2C12 4.2 8.2 8.2 8.5 13.1C8.8 17.5 12.5 21 16.9 21.2C19.1 21.3 21.1 20.5 22.6 19.2C20.5 19.6 18.2 18.8 16.6 17.2C14.3 14.9 14.2 11.1 16.1 8.6C17 7.4 18.3 6.5 19.7 6C18.9 4.8 17.9 4.2 16.8 4.2Z" fill="#F5C563" />
+                        </svg>
+                    </div>
+
+                    {/* Subtle Mosque Dome & Minarets Silhouette at Bottom Edge (opacity ~0.10) */}
+                    <svg className="absolute bottom-0 inset-x-0 w-full h-20 opacity-[0.11]" viewBox="0 0 400 80" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
+                        <path d="M0 80V64H34V34L39 20L44 34V64H74C78 46 95 34 114 34C133 34 150 46 154 64H168C174 36 192 22 200 16C208 22 226 36 232 64H246C250 46 267 34 286 34C305 34 322 46 326 64H356V34L361 20L366 34V64H400V80H0Z" fill="#F5C563" />
+                    </svg>
+
+                    {/* Soft Dark Readability Scrim */}
+                    <div className="absolute inset-0 bg-black/15" />
+                </div>
 
                 <div className="relative z-10 flex flex-col space-y-3">
                     {/* Header Row: Back Button (if onBack) + Inline Location Selector Pill + Settings Button */}
@@ -818,8 +1049,10 @@ const IslamicFeatures = ({ onBack }) => {
                         <div className="flex items-center space-x-2 min-w-0">
                             {onBack && (
                                 <button
+                                    type="button"
                                     onClick={onBack}
-                                    className="p-2 rounded-xl bg-white/15 hover:bg-white/25 active:scale-95 transition-all text-white border border-white/10 shrink-0"
+                                    style={{ touchAction: 'manipulation' }}
+                                    className="p-2 rounded-xl bg-black/30 hover:bg-black/40 active:scale-95 transition-all text-white border border-amber-200/20 shrink-0 cursor-pointer backdrop-blur-sm"
                                     title={language === 'bn' ? 'ফিরে যান' : 'Go Back'}
                                 >
                                     <ArrowLeft size={18} />
@@ -828,196 +1061,260 @@ const IslamicFeatures = ({ onBack }) => {
 
                             {/* Integrated Location Pill Chip */}
                             <button
+                                type="button"
                                 onClick={() => setShowDistrictList(true)}
-                                className="inline-flex items-center space-x-1.5 px-3 py-1.5 bg-white/15 hover:bg-white/25 rounded-full backdrop-blur-md border border-white/15 shadow-xs active:scale-95 transition-all min-w-0 text-left"
+                                style={{ touchAction: 'manipulation' }}
+                                className="inline-flex items-center space-x-1.5 px-3 py-1.5 bg-black/30 hover:bg-black/40 rounded-full backdrop-blur-sm border border-amber-200/20 shadow-xs active:scale-95 transition-all min-w-0 text-left cursor-pointer"
                                 title={t.districtTitle}
                             >
-                                <MapPin size={14} className={isAutoLocation ? 'text-emerald-300 animate-pulse' : 'text-emerald-200'} />
+                                <LocationPinColorIcon size={16} />
                                 <span className="text-xs sm:text-sm font-black text-white truncate max-w-[120px] sm:max-w-[150px]">
                                     {isAutoLocation ? (language === 'bn' ? 'অটো লোকেশন' : 'Auto Location') : selectedDistrict.name}
                                 </span>
-                                {isLocked && <Lock size={12} className="text-emerald-300 shrink-0" />}
+                                {isLocked && <Lock size={12} className="text-[#FDE68A] shrink-0" />}
                             </button>
                         </div>
 
                         {/* Top Right Action Row: Status Pill + Settings Gear */}
                         <div className="flex items-center space-x-2 shrink-0">
-                            <div className="inline-flex items-center space-x-1.5 px-2.5 py-1 bg-white/10 rounded-full border border-white/10 text-[11px] font-black text-emerald-100">
-                                <span className="w-2 h-2 rounded-full bg-emerald-300 animate-ping" />
+                            <div className="inline-flex items-center space-x-1.5 px-2.5 py-1 bg-black/30 backdrop-blur-sm rounded-full border border-amber-200/20 text-[11px] font-black text-[#FDE68A]">
+                                <span className="w-2 h-2 rounded-full bg-[#F5C563] animate-ping" />
                                 <span>{t.nextPrayer}</span>
                             </div>
 
                             <button
+                                type="button"
                                 onClick={openCustomTimeModal}
-                                className="p-2 rounded-xl bg-white/15 hover:bg-white/25 active:scale-95 transition-all text-white border border-white/10 shadow-xs"
+                                style={{ touchAction: 'manipulation' }}
+                                className="p-2 rounded-xl bg-black/30 hover:bg-black/40 active:scale-95 transition-all text-white border border-amber-200/20 shadow-xs cursor-pointer backdrop-blur-sm"
                                 title={t.customTimeTitle}
                             >
-                                <Sliders size={16} className="text-emerald-200" />
+                                <CustomSettingsClockIcon size={18} />
                             </button>
                         </div>
                     </div>
 
                     {/* Next Prayer Title & Live Digital Countdown Grid */}
                     <div className="flex flex-col items-center text-center pt-1 pb-1">
-                        <div className="flex items-center justify-center space-x-2 mb-1">
-                            <h2 className="text-3xl sm:text-4xl font-black tracking-tight text-white leading-tight">
+                        <div className="flex items-center justify-center space-x-2.5 mb-1">
+                            <h2
+                                style={{ fontFamily: WAQT_NAME_FONT, textShadow: '0 2px 10px rgba(0, 0, 0, 0.45)' }}
+                                className="text-3xl sm:text-4xl font-bold tracking-wide text-white leading-tight"
+                            >
                                 {displayNextName}
                             </h2>
-                            {nextPrayerObj?.icon && (
-                                <div className="p-1.5 rounded-full bg-white/10 text-emerald-200 shrink-0">
-                                    {nextPrayerObj.icon}
+                            {nextPrayerObj?.id && (
+                                <div className="w-9 h-9 rounded-xl bg-white/95 flex items-center justify-center shrink-0 shadow-md border border-amber-200/40">
+                                    {getWaqtIcon(nextPrayerObj.id, 24)}
                                 </div>
                             )}
                         </div>
-                        <span className="text-xs font-bold text-emerald-200/80 mb-3 block">
+                        <span
+                            style={{ textShadow: '0 1px 4px rgba(0, 0, 0, 0.45)' }}
+                            className="text-xs font-bold text-[#FDE68A]/95 mb-3 block"
+                        >
                             {language === 'bn' ? 'ওয়াক্ত শুরু হতে বাকি আছে' : 'Time remaining until start'}
                         </span>
 
-                        {/* Prominent Digital Countdown Digit Boxes for Hour : Min : Sec */}
-                        <div className="flex items-center justify-center space-x-2 sm:space-x-3 w-full max-w-xs mx-auto">
-                            <div className="bg-black/35 backdrop-blur-md rounded-2xl py-2 px-3 sm:py-2.5 sm:px-4 border border-white/15 text-center flex-1 shadow-inner">
-                                <span className="text-2xl sm:text-3xl font-black font-mono leading-none block text-white">
-                                    {language === 'bn' ? toBengaliNumber(hrVal) : hrVal}
-                                </span>
-                                <span className="text-[10px] font-bold text-emerald-200/80 block uppercase mt-1">{t.hr}</span>
-                            </div>
-                            <span className="font-black text-white/60 text-lg sm:text-xl">:</span>
-                            <div className="bg-black/35 backdrop-blur-md rounded-2xl py-2 px-3 sm:py-2.5 sm:px-4 border border-white/15 text-center flex-1 shadow-inner">
-                                <span className="text-2xl sm:text-3xl font-black font-mono leading-none block text-white">
-                                    {language === 'bn' ? toBengaliNumber(minVal) : minVal}
-                                </span>
-                                <span className="text-[10px] font-bold text-emerald-200/80 block uppercase mt-1">{t.min}</span>
-                            </div>
-                            <span className="font-black text-white/60 text-lg sm:text-xl">:</span>
-                            <div className="bg-black/35 backdrop-blur-md rounded-2xl py-2 px-3 sm:py-2.5 sm:px-4 border border-white/15 text-center flex-1 shadow-inner">
-                                <span className="text-2xl sm:text-3xl font-black font-mono leading-none block text-emerald-300 animate-pulse">
-                                    {language === 'bn' ? toBengaliNumber(secVal) : secVal}
-                                </span>
-                                <span className="text-[10px] font-bold text-emerald-200/80 block uppercase mt-1">{t.sec}</span>
-                            </div>
-                        </div>
+                        {/* Isolated Memoized Digital Countdown Boxes */}
+                        <CountdownDigitBoxes
+                            hrVal={hrVal}
+                            minVal={minVal}
+                            secVal={secVal}
+                            language={language}
+                            t={t}
+                        />
                     </div>
 
-                    {/* Azan & Jamaat Time Schedule Row - Clear and Prominent */}
-                    <div className="grid grid-cols-2 gap-2.5 w-full pt-2.5 border-t border-white/15 text-center">
-                        <div className="bg-white/10 backdrop-blur-md rounded-2xl p-2 sm:p-2.5 border border-white/10 flex items-center justify-between px-3">
-                            <span className="text-xs font-bold text-emerald-100/80">{t.azanTime}:</span>
-                            <span className="text-sm sm:text-base font-black font-sans text-white">
-                                {nextPrayerAzanTime ? nextPrayerAzanTime.toLocaleTimeString(language === 'bn' ? 'bn-BD' : 'en-US', { hour: '2-digit', minute: '2-digit', hour12: true }) : '--:--'}
+                    {/* Azan & Jamaat Time Schedule Row — Crisp Single-Line Fit, Both Times in English Digits */}
+                    <div className="grid grid-cols-2 gap-2 w-full pt-2.5 border-t border-amber-200/20">
+                        <div className="bg-black/30 backdrop-blur-sm rounded-2xl px-2.5 py-2 border border-amber-200/20 flex items-center justify-between gap-1 whitespace-nowrap overflow-hidden min-h-[38px]">
+                            <span
+                                style={{ textShadow: '0 1px 3px rgba(0, 0, 0, 0.35)' }}
+                                className="text-[10.5px] sm:text-xs font-bold text-white/90 whitespace-nowrap shrink-0"
+                            >
+                                {language === 'bn' ? 'আজান/শুরু:' : `${t.azanTime}:`}
+                            </span>
+                            <span className="text-[11.5px] sm:text-sm font-black font-sans text-white whitespace-nowrap tabular-nums">
+                                {formatEnglishTime(nextPrayerAzanTime)}
                             </span>
                         </div>
-                        <div className="bg-white/10 backdrop-blur-md rounded-2xl p-2 sm:p-2.5 border border-white/10 flex items-center justify-between px-3">
-                            <span className="text-xs font-bold text-emerald-100/80">{t.jamaatTime}:</span>
-                            <span className="text-sm sm:text-base font-black font-sans text-emerald-200">
-                                {nextJamaatTime ? nextJamaatTime.toLocaleTimeString(language === 'bn' ? 'bn-BD' : 'en-US', { hour: '2-digit', minute: '2-digit', hour12: true }) : '--:--'}
+                        <div className="bg-black/30 backdrop-blur-sm rounded-2xl px-2 sm:px-2.5 py-2 border border-amber-200/20 flex items-center justify-between gap-1 whitespace-nowrap overflow-hidden min-h-[38px]">
+                            <span
+                                style={{ textShadow: '0 1px 3px rgba(0, 0, 0, 0.35)' }}
+                                className="text-[9.5px] sm:text-xs font-bold text-white/90 whitespace-nowrap shrink-0"
+                            >
+                                {t.jamaatTime}:
+                            </span>
+                            <span className="text-[11.5px] sm:text-sm font-black font-sans text-[#FDE68A] whitespace-nowrap tabular-nums">
+                                {formatEnglishTime(nextJamaatTime)}
                             </span>
                         </div>
                     </div>
                 </div>
             </div>
 
-            {/* 2. DAILY 5 WAQT PRAYER SCHEDULE LIST: Standard Proportionate Card Size & Bold Typography */}
-            <div className="space-y-2 flex-col justify-center">
-                <div className="flex items-center justify-between px-1 mb-0.5">
-                    <h3 className="text-xs font-black text-emerald-800 dark:text-emerald-400 uppercase tracking-wider">
-                        {t.prayerSchedule}
-                    </h3>
-                    {isCustomTimesEnabled ? (
-                        <span className="text-[10px] font-bold text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40 px-2.5 py-0.5 rounded-full border border-amber-200 dark:border-amber-800/40 font-sans">
-                            {language === 'bn' ? 'কাস্টম সময়' : 'Custom Times'}
-                        </span>
-                    ) : (
-                        <span className="text-[10px] text-gray-400 dark:text-gray-500 font-bold">
-                            {getFormattedUpdateDate()}
-                        </span>
-                    )}
+                    {/* SLIDE 2: Dynamic Ramadan & Eid Smart Card */}
+                    <div style={{ scrollSnapAlign: 'center' }} className="min-w-full flex-shrink-0">
+                        <RamadanEidSmartCard
+                            fajrTime={effectiveRamadanFajr}
+                            maghribTime={effectiveRamadanMaghrib}
+                            language={language}
+                            dateKey={currentTime.toDateString()}
+                        />
+                    </div>
                 </div>
 
-                {prayers.map(p => {
-                    const { isCurrentActive, isNextUpcoming, isPassed, isFuture, remainingText } = getWaqtStatus(p);
-                    const themeObj = prayerThemes[p.id] || prayerThemes.fajr;
+                {/* Clean Interactive Slide Indicator Pills (ওয়াক্ত • রমজান) */}
+                <div className="flex items-center justify-center gap-2 mt-2">
+                    <button
+                        type="button"
+                        onClick={() => scrollToHeroSlide(0)}
+                        style={{ touchAction: 'manipulation' }}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10.5px] font-bold transition-all cursor-pointer ${
+                            activeHeroSlide === 0
+                                ? 'bg-emerald-700 text-white shadow-xs'
+                                : 'bg-gray-200/80 dark:bg-gray-800 text-gray-600 dark:text-gray-400'
+                        }`}
+                    >
+                        <span className={`w-1.5 h-1.5 rounded-full ${activeHeroSlide === 0 ? 'bg-amber-300' : 'bg-gray-400'}`} />
+                        <span>{language === 'bn' ? 'ওয়াক্ত' : 'Waqt'}</span>
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => scrollToHeroSlide(1)}
+                        style={{ touchAction: 'manipulation' }}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10.5px] font-bold transition-all cursor-pointer ${
+                            activeHeroSlide === 1
+                                ? 'bg-emerald-700 text-white shadow-xs'
+                                : 'bg-gray-200/80 dark:bg-gray-800 text-gray-600 dark:text-gray-400'
+                        }`}
+                    >
+                        <span className={`w-1.5 h-1.5 rounded-full ${activeHeroSlide === 1 ? 'bg-amber-300' : 'bg-gray-400'}`} />
+                        <span>{language === 'bn' ? 'রমজান ও ঈদ' : 'Ramadan & Eid'}</span>
+                    </button>
+                </div>
+            </div>
 
-                    return (
-                        <button
-                            key={p.id}
-                            onClick={() => setSelectedPrayer(p)}
-                            className={`w-full flex items-center justify-between py-3 px-3.5 sm:py-3.5 sm:px-4 rounded-2xl transition-all border flex-shrink-0 relative overflow-hidden group shadow-xs ${
-                                isCurrentActive 
-                                    ? `${themeObj.activeBg} scale-[1.01]` 
-                                    : `${themeObj.bg} ${themeObj.text}`
-                            }`}
-                        >
-                            {isCurrentActive && <div className="absolute top-0 left-0 w-1.5 h-full bg-white opacity-90" />}
-                            
-                            <div className="flex items-center space-x-3 min-w-0">
-                                <div className={`p-2 rounded-xl transition-colors ${isCurrentActive ? themeObj.activeIconBg : themeObj.iconBg}`}>
-                                    {p.icon}
-                                </div>
-                                <div className="text-left min-w-0">
-                                    <div className="flex items-center space-x-2">
-                                        <span className="font-black text-base sm:text-lg block leading-tight truncate">{p.name}</span>
-                                        {/* Status 1: Passed (✔ Green checkmark ONLY) */}
-                                        {isPassed && (
-                                            <span className="inline-flex items-center space-x-1 px-1.5 py-0.5 rounded-md bg-emerald-500/15 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-[10px] sm:text-xs font-bold">
-                                                <CheckCircle2 size={11} className="text-emerald-600 dark:text-emerald-400" />
-                                                <span>{language === 'bn' ? 'অতিক্রান্ত' : 'Passed'}</span>
-                                            </span>
-                                        )}
-                                    </div>
-
-                                    {/* Status 2 & 3: Active / Upcoming with Live Countdown & Clock Icon */}
-                                    <div className="flex items-center space-x-1 mt-0.5">
-                                        {isCurrentActive ? (
-                                            <div className="inline-flex items-center space-x-1 text-[10px] sm:text-xs font-bold opacity-95 text-emerald-100">
-                                                <Clock size={11} className="animate-spin" style={{ animationDuration: '4s' }} />
-                                                <span>{language === 'bn' ? 'ওয়াক্ত চলছে' : 'Active'}</span>
-                                                {remainingText && <span>({remainingText})</span>}
-                                            </div>
-                                        ) : isNextUpcoming ? (
-                                            <div className="inline-flex items-center space-x-1 text-[10px] sm:text-xs font-bold text-amber-700 dark:text-amber-300 bg-amber-400/20 px-1.5 py-0.5 rounded">
-                                                <Clock size={11} />
-                                                <span>{remainingText || (language === 'bn' ? 'আসন্ন ওয়াক্ত' : 'Upcoming')}</span>
-                                            </div>
-                                        ) : isFuture ? (
-                                            <span className="text-[10px] sm:text-xs font-medium text-gray-500 dark:text-gray-400">
-                                                {language === 'bn' ? 'ভবিষ্যৎ ওয়াক্ত' : 'Future'}
-                                            </span>
-                                        ) : null}
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div className="flex items-center space-x-2.5 shrink-0">
-                                <span className={`font-black text-base sm:text-lg tabular-nums font-sans ${isCurrentActive ? 'text-white' : themeObj.timeText}`}>
-                                    {p.time.toLocaleTimeString(language === 'bn' ? 'bn-BD' : 'en-US', { hour: '2-digit', minute: '2-digit', hour12: true })}
+            {/* 2. SLIDE-LINKED DYNAMIC BODY: Slide 1 = 5 Waqt Schedule | Slide 2 = Ramadan Schedule & Reminders */}
+            {activeHeroSlide === 0 ? (
+                <motion.div
+                    key="waqt-body"
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0, transitionEnd: { transform: 'none' } }}
+                    transition={{ duration: 0.2 }}
+                    className="space-y-3"
+                >
+                    <div className="space-y-2.5 flex-col justify-center">
+                        <div className="flex items-center justify-between px-1 mb-0.5">
+                            <h3 className="text-xs font-black text-emerald-800 dark:text-emerald-400 uppercase tracking-wider">
+                                {t.prayerSchedule}
+                            </h3>
+                            {isCustomTimesEnabled ? (
+                                <span className="text-[10px] font-bold text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40 px-2.5 py-0.5 rounded-full border border-amber-200 dark:border-amber-800/40 font-sans">
+                                    {language === 'bn' ? 'কাস্টম সময়' : 'Custom Times'}
                                 </span>
-                                <ChevronRight size={16} className={`opacity-40 group-hover:opacity-100 group-hover:translate-x-1 transition-all ${isCurrentActive ? 'text-white' : 'text-gray-400'}`} />
-                            </div>
-                        </button>
-                    );
-                })}
-            </div>
+                            ) : (
+                                <span className="text-[10px] text-gray-400 dark:text-gray-500 font-bold">
+                                    {getFormattedUpdateDate()}
+                                </span>
+                            )}
+                        </div>
 
-            {/* 3. SALAT BANNER IMAGE: Shifted Upwards & Beautifully Visible Banner */}
-            <div className="w-full rounded-2xl overflow-hidden shadow-xs border border-emerald-100/60 dark:border-gray-800/80 bg-white/40 dark:bg-gray-800/40 shrink-0 flex items-center justify-center p-1">
-                <img
-                    src="/salatimg.png"
-                    alt="Salat Info Banner"
-                    className="w-full h-auto max-h-48 object-contain rounded-2xl transition-transform duration-300 hover:scale-[1.01]"
-                    loading="lazy"
-                />
-            </div>
+                        {prayers.map((p) => {
+                            const { isCurrentActive, isNextUpcoming, isPassed, isFuture, remainingText } = getWaqtStatus(p);
+                            const themeObj = prayerThemes[p.id] || prayerThemes.fajr;
+                            const formattedTimeStr = p.time.toLocaleTimeString(language === 'bn' ? 'bn-BD' : 'en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
 
-            {/* 4. DISTRICT SELECTOR POPUP MODAL */}
-            <AnimatePresence>
-                {showDistrictList && (
-                    <div className="fixed inset-0 bg-black/70 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+                            return (
+                                <WaqtCardItem
+                                    key={p.id}
+                                    p={p}
+                                    themeObj={themeObj}
+                                    isCurrentActive={isCurrentActive}
+                                    isNextUpcoming={isNextUpcoming}
+                                    isPassed={isPassed}
+                                    isFuture={isFuture}
+                                    remainingText={remainingText}
+                                    formattedTimeStr={formattedTimeStr}
+                                    language={language}
+                                    onSelect={handleSelectPrayer}
+                                />
+                            );
+                        })}
+                    </div>
+
+                    {/* 3. SALAT BANNER IMAGE: Shifted Upwards & Beautifully Visible Banner */}
+                    <div className="w-full rounded-2xl overflow-hidden shadow-xs border border-emerald-100/60 dark:border-gray-800/80 bg-white/40 dark:bg-gray-800/40 shrink-0 flex items-center justify-center p-1">
+                        <img
+                            src="/salatimg.png"
+                            alt="Salat Info Banner"
+                            className="w-full h-auto max-h-48 object-contain rounded-2xl transition-transform duration-300 hover:scale-[1.01]"
+                            loading="lazy"
+                        />
+                    </div>
+                </motion.div>
+            ) : (
+                <motion.div
+                    key="ramadan-body"
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0, transitionEnd: { transform: 'none' } }}
+                    transition={{ duration: 0.2 }}
+                >
+                    <RamadanSchedulePanel
+                        ramadanSettings={ramadanSettings}
+                        autoFajr={scheduleTimes.fajr}
+                        autoMaghrib={scheduleTimes.maghrib}
+                        districtName={isAutoLocation ? (language === 'bn' ? 'অটো লোকেশন' : 'Auto Location') : selectedDistrict.name}
+                        language={language}
+                        dateKey={currentTime.toDateString()}
+                        onToggleSehriReminder={handleToggleSehriReminder}
+                        onToggleIftarReminder={handleToggleIftarReminder}
+                        onOpenCustomTimerPage={() => setShowCustomRamadanPage(true)}
+                    />
+                </motion.div>
+            )}
+
+            {/* 7. FULL-PAGE CUSTOM RAMADAN SEHRI & IFTAR TIMER SETUP (Portal -> document.body, z-[9999]) */}
+            <CustomRamadanTimerPage
+                isOpen={showCustomRamadanPage}
+                initialSettings={ramadanSettings}
+                districtOffset={selectedDistrict.offset}
+                userCoords={userCoords}
+                language={language}
+                onClose={() => setShowCustomRamadanPage(false)}
+                onSaveSettings={handleSaveRamadanSettings}
+                onResetAll={handleResetRamadanSettings}
+                onShowRamadanWarning={() => setShowRamadanWarningModal(true)}
+            />
+
+            {/* 8. RAMADAN NOT STARTED WARNING POPUP MODAL (Portal -> document.body, z-[10000]) */}
+            <RamadanNotStartedWarningModal
+                isOpen={showRamadanWarningModal}
+                language={language}
+                onClose={() => setShowRamadanWarningModal(false)}
+            />
+
+            {/* 4. DISTRICT SELECTOR POPUP MODAL (React Portal -> document.body, z-[9999]) */}
+            {typeof document !== 'undefined' && createPortal(
+                <AnimatePresence>
+                    {showDistrictList && (
                         <motion.div
-                            initial={{ scale: 0.95, opacity: 0 }}
-                            animate={{ scale: 1, opacity: 1 }}
-                            exit={{ scale: 0.95, opacity: 0 }}
-                            className="bg-white dark:bg-gray-900 border border-emerald-100 dark:border-gray-800 rounded-3xl p-5 w-full max-w-md flex flex-col max-h-[80vh] text-gray-800 dark:text-white shadow-2xl overflow-hidden"
+                            initial={{ opacity: 0 }}
+                            animate={{ opacity: 1 }}
+                            exit={{ opacity: 0 }}
+                            transition={{ duration: 0.2 }}
+                            onClick={() => setShowDistrictList(false)}
+                            className="fixed inset-0 w-screen h-screen h-[100dvh] bg-black/70 backdrop-blur-xs z-[9999] flex items-center justify-center p-4 font-siliguri"
                         >
+                            <motion.div
+                                initial={{ scale: 0.93, opacity: 0 }}
+                                animate={{ scale: 1, opacity: 1 }}
+                                exit={{ scale: 0.93, opacity: 0 }}
+                                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                                onClick={(e) => e.stopPropagation()}
+                                className="bg-white dark:bg-gray-900 border border-emerald-100 dark:border-gray-800 rounded-3xl p-5 w-full max-w-md flex flex-col max-h-[82dvh] text-gray-800 dark:text-white shadow-2xl overflow-hidden"
+                            >
                             {/* Modal Header */}
                             <div className="flex justify-between items-center pb-3 border-b border-gray-100 dark:border-gray-800">
                                 <div className="flex items-center space-x-2">
@@ -1109,92 +1406,224 @@ const IslamicFeatures = ({ onBack }) => {
                                     </button>
                                 ))}
                             </div>
+                            </motion.div>
                         </motion.div>
-                    </div>
-                )}
-            </AnimatePresence>
+                    )}
+                </AnimatePresence>,
+                document.body
+            )}
 
-            {/* 5. CUSTOM PRAYER TIMES SETTINGS MODAL */}
-            <AnimatePresence>
-                {showCustomTimeModal && (
-                    <div className="fixed inset-0 bg-black/70 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-                        <motion.div
-                            initial={{ scale: 0.95, opacity: 0 }}
-                            animate={{ scale: 1, opacity: 1 }}
-                            exit={{ scale: 0.95, opacity: 0 }}
-                            className="bg-white dark:bg-gray-900 border border-emerald-100 dark:border-gray-800 rounded-3xl p-5 w-full max-w-md flex flex-col max-h-[85vh] text-gray-800 dark:text-white shadow-2xl overflow-y-auto no-scrollbar"
-                        >
-                            {/* Modal Header */}
-                            <div className="flex justify-between items-center pb-3 border-b border-gray-100 dark:border-gray-800">
-                                <div className="flex items-center space-x-2">
-                                    <Sliders className="text-emerald-600 dark:text-emerald-400" size={18} />
-                                    <h3 className="text-base font-black text-emerald-950 dark:text-white">
-                                        {t.customTimeTitle}
-                                    </h3>
-                                </div>
-                                <button
-                                    onClick={() => setShowCustomTimeModal(false)}
-                                    className="p-1.5 rounded-full text-gray-400 hover:text-gray-700 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
-                                >
-                                    <CloseIcon size={18} />
-                                </button>
-                            </div>
-
-                            <p className="text-xs text-gray-500 dark:text-gray-400 mt-2 mb-3 leading-relaxed">
-                                {t.customDesc}
-                            </p>
-
-                            {/* Enable/Disable Toggle */}
-                            <div className="flex items-center justify-between p-3 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-100 dark:border-emerald-800/40 mb-3">
-                                <div>
-                                    <span className="text-sm font-black text-emerald-950 dark:text-white block">
-                                        {t.useCustomTime}
-                                    </span>
-                                    <span className="text-[10px] text-emerald-800/70 dark:text-emerald-300/70">
-                                        {tempCustomEnabled 
-                                            ? (language === 'bn' ? 'কাস্টম ওয়াক্ত সময় চালু আছে' : 'Custom times enabled') 
-                                            : (language === 'bn' ? 'ডিফল্ট জেলা সময় চালু আছে' : 'Auto district times active')}
-                                    </span>
-                                </div>
-                                <button
-                                    type="button"
-                                    onClick={() => setTempCustomEnabled(!tempCustomEnabled)}
-                                    className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                                        tempCustomEnabled ? 'bg-emerald-600' : 'bg-gray-300 dark:bg-gray-700'
-                                    }`}
-                                >
-                                    <span
-                                        className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
-                                            tempCustomEnabled ? 'translate-x-5' : 'translate-x-0'
-                                        }`}
-                                    />
-                                </button>
-                            </div>
-
-                            {/* 5 Waqts Time Inputs */}
-                            <div className="space-y-2 mb-4">
-                                {[
-                                    { id: 'fajr', bn: 'ফজর', en: 'Fajr', icon: <Star size={14} /> },
-                                    { id: 'dhuhr', bn: 'জোহর', en: 'Dhuhr', icon: <Home size={14} /> },
-                                    { id: 'asr', bn: 'আছর', en: 'Asr', icon: <Target size={14} /> },
-                                    { id: 'maghrib', bn: 'মাগরিব', en: 'Maghrib', icon: <Moon size={14} /> },
-                                    { id: 'isha', bn: 'এশা', en: 'Isha', icon: <Shield size={14} /> }
-                                ].map((item) => {
-                                    return (
-                                        <div
-                                            key={item.id}
-                                            className="flex items-center justify-between p-2 rounded-xl bg-gray-50 dark:bg-gray-800/60 border border-gray-100 dark:border-gray-700/60"
+            {/* 5. FULL-SCREEN RAKAAT DETAILS PAGE (React Portal -> document.body, hides Bottom MenuBar) */}
+            {typeof document !== 'undefined' && createPortal(
+                <AnimatePresence>
+                    {selectedPrayer && (() => {
+                        const data = prayerMetaData[selectedPrayer.id];
+                        const waqtTheme = prayerThemes[selectedPrayer.id] || prayerThemes.fajr;
+                        return (
+                            <motion.div
+                                initial={{ opacity: 0, x: 24 }}
+                                animate={{ opacity: 1, x: 0 }}
+                                exit={{ opacity: 0, x: 24 }}
+                                transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                                style={{
+                                    paddingTop: 'max(env(safe-area-inset-top, 0px), 0px)',
+                                    paddingBottom: 'max(env(safe-area-inset-bottom, 0px), 16px)',
+                                }}
+                                className="fixed inset-0 w-screen h-screen h-[100dvh] z-[9999] bg-emerald-50 dark:bg-gray-950 flex flex-col font-siliguri select-none"
+                            >
+                                {/* Vibrant Top Header Bar */}
+                                <div className={`w-full px-4 py-3.5 ${waqtTheme.activeBg} shadow-lg shrink-0`}>
+                                    <div className="max-w-lg mx-auto grid grid-cols-[40px_1fr_40px] items-center gap-2">
+                                        <button
+                                            type="button"
+                                            onClick={() => setSelectedPrayer(null)}
+                                            style={{ touchAction: 'manipulation' }}
+                                            className="w-10 h-10 rounded-2xl bg-white/20 hover:bg-white/30 active:scale-90 text-white flex items-center justify-center transition-transform cursor-pointer border border-white/20"
+                                            aria-label={language === 'bn' ? 'ফিরে যান' : 'Go Back'}
                                         >
-                                            <div className="flex items-center space-x-2">
-                                                <div className="p-1 rounded-lg bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400">
-                                                    {item.icon}
+                                            <ArrowLeft size={20} />
+                                        </button>
+
+                                        <div className="flex flex-col items-center justify-center text-center min-w-0">
+                                            <div className="inline-flex items-center space-x-2">
+                                                <div className="w-8 h-8 rounded-xl bg-white/95 flex items-center justify-center shadow-sm shrink-0">
+                                                    {getWaqtIcon(selectedPrayer.id, 22)}
                                                 </div>
-                                                <span className="font-bold text-xs text-gray-800 dark:text-gray-200">
-                                                    {language === 'bn' ? item.bn : item.en}
+                                                <h2
+                                                    style={{ fontFamily: WAQT_NAME_FONT }}
+                                                    className="text-xl sm:text-2xl font-bold text-white tracking-wide truncate"
+                                                >
+                                                    {selectedPrayer.name}
+                                                </h2>
+                                            </div>
+                                            <p className="text-xs font-semibold text-white/85 mt-0.5">
+                                                {t.rakat}
+                                            </p>
+                                        </div>
+
+                                        <div className="w-10 h-10" aria-hidden="true" />
+                                    </div>
+                                </div>
+
+                                {/* Scrollable Rakaat & Niyat Content */}
+                                <div className="flex-1 overflow-y-auto overscroll-contain px-4 py-5 no-scrollbar">
+                                    <div className="max-w-lg mx-auto space-y-4">
+                                        {/* Rakaat Card */}
+                                        <div className="p-5 rounded-3xl bg-white dark:bg-gray-900 border border-emerald-100 dark:border-gray-800 shadow-md space-y-2.5">
+                                            <div className="flex items-center space-x-2">
+                                                <RakaatBookIcon size={20} />
+                                                <span className="text-xs font-black uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                                                    {t.rakat}
                                                 </span>
                                             </div>
+                                            <p className="text-lg sm:text-xl font-black text-gray-800 dark:text-white leading-relaxed">
+                                                {data.rakat}
+                                            </p>
+                                        </div>
 
+                                        {/* Arabic Niyat Card */}
+                                        <div className="p-5 rounded-3xl bg-white dark:bg-gray-900 border border-emerald-100 dark:border-gray-800 shadow-md space-y-3">
                                             <div className="flex items-center space-x-2">
+                                                <NiyatDomeIcon size={20} />
+                                                <span className="text-xs font-black uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                                                    {t.niyat}
+                                                </span>
+                                            </div>
+                                            <div className="bg-gradient-to-br from-emerald-50 to-teal-50 dark:from-emerald-950/40 dark:to-teal-950/30 p-5 rounded-2xl border border-emerald-200/70 dark:border-emerald-800/50">
+                                                <p className="text-2xl font-bold text-emerald-950 dark:text-emerald-100 leading-loose text-center font-arabic" dir="rtl">
+                                                    {data.niyat}
+                                                </p>
+                                            </div>
+                                        </div>
+
+                                        {/* Bengali Meaning Card */}
+                                        <div className="p-5 rounded-3xl bg-white dark:bg-gray-900 border border-indigo-100 dark:border-gray-800 shadow-md space-y-2.5">
+                                            <div className="flex items-center space-x-2">
+                                                <MeaningBadgeIcon size={20} />
+                                                <span className="text-xs font-black uppercase tracking-wider text-indigo-700 dark:text-indigo-400">
+                                                    {t.meaning}
+                                                </span>
+                                            </div>
+                                            <p className="text-base sm:text-lg font-semibold text-gray-700 dark:text-gray-200 leading-relaxed italic">
+                                                "{data.meaning}"
+                                            </p>
+                                        </div>
+                                    </div>
+                                </div>
+                            </motion.div>
+                        );
+                    })()}
+                </AnimatePresence>,
+                document.body
+            )}
+
+            {/* 6. FULL-PAGE COLORFUL CUSTOM PRAYER TIMES SETTINGS (React Portal -> document.body, hides Bottom MenuBar) */}
+            {typeof document !== 'undefined' && createPortal(
+                <AnimatePresence>
+                    {showCustomTimeModal && (
+                        <motion.div
+                            initial={{ opacity: 0, x: 24 }}
+                            animate={{ opacity: 1, x: 0 }}
+                            exit={{ opacity: 0, x: 24 }}
+                            transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                            style={{
+                                paddingTop: 'max(env(safe-area-inset-top, 0px), 0px)',
+                            }}
+                            className="fixed inset-0 w-screen h-screen h-[100dvh] z-[9999] bg-emerald-50 dark:bg-gray-950 flex flex-col font-siliguri select-none"
+                        >
+                            {/* Vibrant Colored Top Header Bar */}
+                            <div className="w-full px-4 py-3.5 bg-gradient-to-r from-emerald-700 via-teal-700 to-cyan-800 text-white shadow-lg shrink-0">
+                                <div className="max-w-lg mx-auto grid grid-cols-[40px_1fr_40px] items-center gap-2">
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowCustomTimeModal(false)}
+                                        style={{ touchAction: 'manipulation' }}
+                                        className="w-10 h-10 rounded-2xl bg-white/15 hover:bg-white/25 active:scale-90 text-white flex items-center justify-center transition-transform cursor-pointer border border-white/20"
+                                        aria-label={language === 'bn' ? 'ফিরে যান' : 'Go Back'}
+                                    >
+                                        <ArrowLeft size={20} />
+                                    </button>
+
+                                    <div className="flex flex-col items-center justify-center text-center min-w-0">
+                                        <div className="inline-flex items-center space-x-2">
+                                            <CustomSettingsClockIcon size={20} />
+                                            <h3
+                                                style={{ fontFamily: WAQT_NAME_FONT }}
+                                                className="text-lg sm:text-xl font-bold text-white tracking-wide truncate"
+                                            >
+                                                {t.customTimeTitle}
+                                            </h3>
+                                        </div>
+                                        <p className="text-[11px] font-semibold text-emerald-100/90 mt-0.5 truncate max-w-full">
+                                            {language === 'bn' ? 'আপনার এলাকার মসজিদের জামাত/ওয়াক্ত সময় সেট করুন' : 'Set custom prayer or jamaat times'}
+                                        </p>
+                                    </div>
+
+                                    <div className="w-10 h-10" aria-hidden="true" />
+                                </div>
+                            </div>
+
+                            {/* Scrollable Colorful Waqt Cards Area */}
+                            <div className="flex-1 overflow-y-auto overscroll-contain px-4 py-4 no-scrollbar">
+                                <div className="max-w-lg mx-auto space-y-3.5">
+                                    {/* Enable/Disable Toggle Card */}
+                                    <div className="flex items-center justify-between p-4 rounded-2xl bg-white dark:bg-gray-900 border border-emerald-200/80 dark:border-emerald-800/50 shadow-sm">
+                                        <div className="pr-3">
+                                            <span className="text-sm sm:text-base font-black text-emerald-950 dark:text-white block">
+                                                {t.useCustomTime}
+                                            </span>
+                                            <span className="text-xs text-emerald-700/80 dark:text-emerald-300/80 font-semibold">
+                                                {tempCustomEnabled
+                                                    ? (language === 'bn' ? 'কাস্টম ওয়াক্ত সময় চালু আছে' : 'Custom times enabled')
+                                                    : (language === 'bn' ? 'ডিফল্ট জেলা সময় চালু আছে' : 'Auto district times active')}
+                                            </span>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            onClick={() => setTempCustomEnabled(!tempCustomEnabled)}
+                                            style={{ touchAction: 'manipulation' }}
+                                            className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                                                tempCustomEnabled ? 'bg-emerald-600' : 'bg-gray-300 dark:bg-gray-700'
+                                            }`}
+                                        >
+                                            <span
+                                                className={`pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
+                                                    tempCustomEnabled ? 'translate-x-5' : 'translate-x-0'
+                                                }`}
+                                            />
+                                        </button>
+                                    </div>
+
+                                    {/* 5 Pastel-Tinted Waqt Time Cards */}
+                                    <div className="space-y-2.5">
+                                        {[
+                                            { id: 'fajr', bn: 'ফজর', en: 'Fajr', card: 'bg-sky-50/90 dark:bg-sky-950/35 border-sky-200/80 dark:border-sky-800/50 border-l-sky-500', label: 'text-sky-900 dark:text-sky-200' },
+                                            { id: 'dhuhr', bn: 'জোহর', en: 'Dhuhr', card: 'bg-amber-50/90 dark:bg-amber-950/35 border-amber-200/80 dark:border-amber-800/50 border-l-amber-500', label: 'text-amber-900 dark:text-amber-200' },
+                                            { id: 'asr', bn: 'আছর', en: 'Asr', card: 'bg-orange-50/90 dark:bg-orange-950/35 border-orange-200/80 dark:border-orange-800/50 border-l-orange-500', label: 'text-orange-900 dark:text-orange-200' },
+                                            { id: 'maghrib', bn: 'মাগরিব', en: 'Maghrib', card: 'bg-rose-50/90 dark:bg-rose-950/35 border-rose-200/80 dark:border-rose-800/50 border-l-rose-500', label: 'text-rose-900 dark:text-rose-200' },
+                                            { id: 'isha', bn: 'এশা', en: 'Isha', card: 'bg-indigo-50/90 dark:bg-indigo-950/35 border-indigo-200/80 dark:border-indigo-800/50 border-l-indigo-500', label: 'text-indigo-900 dark:text-indigo-200' }
+                                        ].map((item) => (
+                                            <div
+                                                key={item.id}
+                                                className={`flex items-center justify-between p-3.5 rounded-2xl border border-l-4 shadow-xs ${item.card}`}
+                                            >
+                                                <div className="flex items-center space-x-3">
+                                                    <div className="w-11 h-11 rounded-2xl bg-white/95 dark:bg-gray-900/90 border border-white/80 dark:border-gray-700/70 flex items-center justify-center shadow-xs shrink-0">
+                                                        {getWaqtIcon(item.id, 28)}
+                                                    </div>
+                                                    <div>
+                                                        <span
+                                                            style={{ fontFamily: WAQT_NAME_FONT }}
+                                                            className={`font-bold text-lg block leading-tight ${item.label}`}
+                                                        >
+                                                            {language === 'bn' ? item.bn : item.en}
+                                                        </span>
+                                                        <span className="text-[11px] font-semibold text-gray-500 dark:text-gray-400">
+                                                            {language === 'bn' ? 'সময় পরিবর্তন করুন' : 'Pick time'}
+                                                        </span>
+                                                    </div>
+                                                </div>
+
                                                 <input
                                                     type="time"
                                                     value={tempCustomTimes[item.id] || '12:00'}
@@ -1204,35 +1633,45 @@ const IslamicFeatures = ({ onBack }) => {
                                                             [item.id]: e.target.value
                                                         });
                                                     }}
-                                                    className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg px-2 py-0.5 text-xs font-mono font-black text-gray-900 dark:text-white outline-none focus:border-emerald-500 shadow-xs"
+                                                    className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl px-3 py-2 text-sm font-mono font-black text-gray-900 dark:text-white outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 shadow-xs"
                                                 />
                                             </div>
-                                        </div>
-                                    );
-                                })}
+                                        ))}
+                                    </div>
+                                </div>
                             </div>
 
-                            {/* Actions: Reset to Auto & Save */}
-                            <div className="flex space-x-2 pt-3 border-t border-gray-100 dark:border-gray-800 mt-2">
-                                <button
-                                    onClick={handleResetToAutoTimes}
-                                    className="flex-1 py-2.5 px-3 rounded-xl bg-gray-100 hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300 font-bold text-xs flex items-center justify-center space-x-1.5 transition-colors cursor-pointer"
-                                >
-                                    <RotateCcw size={14} />
-                                    <span>{t.resetAuto}</span>
-                                </button>
-                                <button
-                                    onClick={handleSaveCustomTimes}
-                                    className="flex-1 py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center space-x-1.5 shadow-md shadow-emerald-600/30 active:scale-95 transition-all cursor-pointer"
-                                >
-                                    <Save size={14} />
-                                    <span>{t.saveChanges}</span>
-                                </button>
+                            {/* Sticky Bottom Action Bar with Safe Area Support */}
+                            <div
+                                style={{ paddingBottom: 'max(env(safe-area-inset-bottom, 0px), 14px)' }}
+                                className="w-full px-4 pt-3 bg-white/95 dark:bg-gray-900/95 backdrop-blur-md border-t border-gray-200/80 dark:border-gray-800 shrink-0"
+                            >
+                                <div className="max-w-lg mx-auto grid grid-cols-2 gap-3">
+                                    <button
+                                        type="button"
+                                        onClick={handleResetToAutoTimes}
+                                        style={{ touchAction: 'manipulation' }}
+                                        className="py-3.5 px-3 rounded-2xl bg-gray-100 hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 font-black text-sm flex items-center justify-center space-x-1.5 transition-transform active:scale-95 cursor-pointer border border-gray-200 dark:border-gray-700"
+                                    >
+                                        <RotateCcw size={16} />
+                                        <span>{t.resetAuto}</span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={handleSaveCustomTimes}
+                                        style={{ touchAction: 'manipulation' }}
+                                        className="py-3.5 px-3 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-black text-sm flex items-center justify-center space-x-1.5 shadow-lg shadow-emerald-600/30 active:scale-95 transition-transform cursor-pointer"
+                                    >
+                                        <Save size={16} />
+                                        <span>{t.saveChanges}</span>
+                                    </button>
+                                </div>
                             </div>
                         </motion.div>
-                    </div>
-                )}
-            </AnimatePresence>
+                    )}
+                </AnimatePresence>,
+                document.body
+            )}
         </div>
     );
 };

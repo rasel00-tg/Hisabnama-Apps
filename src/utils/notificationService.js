@@ -2,6 +2,8 @@ import { LocalNotifications } from '@capacitor/local-notifications';
 import { Capacitor } from '@capacitor/core';
 import { Coordinates, CalculationMethod, PrayerTimes, Madhab } from 'adhan';
 import { districts } from '../data/districts';
+import { toBengaliNumber } from './bengaliUtils';
+import { getDynamicRamadanEidState, getBengaliOrdinal, gregorianDateToHijri } from './hijriCalendarUtils';
 
 const districtSlugs = {
     'ঢাকা': 'dhaka', 'ফরিদপুর': 'faridpur', 'গাজীপুর': 'gazipur', 'গোপালগঞ্জ': 'gopalganj',
@@ -319,5 +321,296 @@ export const sendTestNotification = async () => {
     } catch (err) {
         console.error('Error sending test notification:', err);
         return false;
+    }
+};
+
+// ============================================================================
+// DEDICATED RAMADAN SEHRI & IFTAR NOTIFICATION SYSTEM (IDs 7001 - 7099)
+// Uses existing LocalNotifications engine & channel without affecting 5-Waqt IDs
+// ============================================================================
+export const RAMADAN_SETTINGS_KEY = 'hisabnama_ramadan_custom_settings';
+const RAMADAN_ID_START = 7001;
+const RAMADAN_ID_END = 7099;
+
+export const getDefaultRamadanSettings = () => ({
+    sehriMode: 'auto', // 'auto' | 'custom'
+    sehriCustomTime: '04:55',
+    sehriReminderEnabled: false,
+    sehriReminderType: 'before', // 'before' | 'custom_time'
+    sehriMinutesBefore: 15, // 5, 10, 15, 30, 45, 60
+    sehriCustomReminderTime: '04:30',
+    sehriExactAlert: true,
+    sehriNote: '',
+
+    iftarMode: 'auto', // 'auto' | 'custom'
+    iftarCustomTime: '18:02',
+    iftarReminderEnabled: false,
+    iftarReminderType: 'before', // 'before' | 'custom_time'
+    iftarMinutesBefore: 10, // 5, 10, 15, 30
+    iftarCustomReminderTime: '17:45',
+    iftarExactAlert: true,
+    iftarNote: '',
+
+    // Per-day custom overrides: { [1..30]: { sehriTime, iftarTime, isCustomSehri, isCustomIftar } }
+    ramadanDailyTimes: {},
+});
+
+// Compute district-based auto Sehri (Fajr) & Iftar (Maghrib) for any specific Gregorian date
+export const getAutoSehriIftarForDate = (targetDate, districtOffset = 0, userCoords = null) => {
+    const params = CalculationMethod.Karachi();
+    params.madhab = Madhab.Hanafi;
+    const coords = userCoords
+        ? new Coordinates(userCoords.latitude, userCoords.longitude)
+        : new Coordinates(23.8103, 90.4125 + (districtOffset / 4));
+    const pt = new PrayerTimes(coords, targetDate, params);
+    return { fajr: pt.fajr, maghrib: pt.maghrib };
+};
+
+export const formatDateToHHMM = (dateObj) => {
+    if (!dateObj) return '05:00';
+    const h = String(dateObj.getHours()).padStart(2, '0');
+    const m = String(dateObj.getMinutes()).padStart(2, '0');
+    return `${h}:${m}`;
+};
+
+// Resolve effective Sehri & Iftar Date objects for a specific Ramadan day (1..30)
+export const resolveEffectiveRamadanDayTimes = (settings, dayNumber, baseDate, autoFajr, autoMaghrib) => {
+    const dayEntry = settings?.ramadanDailyTimes?.[dayNumber];
+    const isCustomSehri = Boolean(dayEntry?.isCustomSehri && dayEntry?.sehriTime);
+    const isCustomIftar = Boolean(dayEntry?.isCustomIftar && dayEntry?.iftarTime);
+
+    const sehriDate = isCustomSehri
+        ? parseHHMMOnDate(baseDate, dayEntry.sehriTime)
+        : autoFajr;
+
+    const iftarDate = isCustomIftar
+        ? parseHHMMOnDate(baseDate, dayEntry.iftarTime)
+        : autoMaghrib;
+
+    return {
+        sehriDate,
+        iftarDate,
+        isCustomSehri,
+        isCustomIftar,
+    };
+};
+
+export const loadRamadanSettings = () => {
+    try {
+        const raw = localStorage.getItem(RAMADAN_SETTINGS_KEY);
+        if (!raw) return getDefaultRamadanSettings();
+        return { ...getDefaultRamadanSettings(), ...JSON.parse(raw) };
+    } catch {
+        return getDefaultRamadanSettings();
+    }
+};
+
+export const saveRamadanSettings = (settings) => {
+    try {
+        localStorage.setItem(RAMADAN_SETTINGS_KEY, JSON.stringify(settings));
+    } catch (err) {
+        console.error('Failed to save Ramadan settings:', err);
+    }
+};
+
+const formatEnTime12 = (dateObj) => {
+    if (!dateObj) return '--:--';
+    const raw = dateObj.toLocaleTimeString('en-US', {
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true,
+    });
+    const bnToEn = { '০': '0', '১': '1', '২': '2', '৩': '3', '৪': '4', '৫': '5', '৬': '6', '৭': '7', '৮': '8', '৯': '9' };
+    return raw.replace(/[০-৯]/g, (d) => bnToEn[d] || d);
+};
+
+const parseHHMMOnDate = (baseDate, hhmm) => {
+    if (!hhmm) return null;
+    const parts = hhmm.trim().split(':');
+    const h = parseInt(parts[0], 10);
+    const m = parseInt(parts[1], 10);
+    if (isNaN(h) || isNaN(m)) return null;
+    const d = new Date(baseDate);
+    d.setHours(h, m, 0, 0);
+    return d;
+};
+
+export const buildRamadanNotificationPreview = (settings, autoFajr, autoMaghrib, previewDayNumber = null) => {
+    const today = new Date();
+    const state = getDynamicRamadanEidState(today);
+    const effectiveDay = previewDayNumber || (state.isRamadan ? state.ramadanDay : 1);
+    const ramadanPrefix = state.isRamadan ? `${getBengaliOrdinal(state.ramadanDay)} রমজান • ` : '';
+
+    const { sehriDate, iftarDate } = resolveEffectiveRamadanDayTimes(
+        settings,
+        effectiveDay,
+        today,
+        autoFajr,
+        autoMaghrib
+    );
+
+    const sehriTimeStr = formatEnTime12(sehriDate);
+    const iftarTimeStr = formatEnTime12(iftarDate);
+    const sehriNoteSuffix = settings.sehriNote?.trim() ? ` (${settings.sehriNote.trim()})` : '';
+    const iftarNoteSuffix = settings.iftarNote?.trim() ? ` (${settings.iftarNote.trim()})` : '';
+
+    const sehriPreBody = settings.sehriReminderType === 'custom_time'
+        ? `${ramadanPrefix}সেহরির নির্ধারিত রিমাইন্ডার (${formatEnTime12(parseHHMMOnDate(today, settings.sehriCustomReminderTime))})। শেষ সময়: ${sehriTimeStr}।${sehriNoteSuffix}`
+        : `${ramadanPrefix}সেহরির শেষ হতে আর ${toBengaliNumber(settings.sehriMinutesBefore)} মিনিট বাকি (শেষ সময়: ${sehriTimeStr})। দ্রুত সেহরি সম্পন্ন করুন।${sehriNoteSuffix}`;
+
+    const sehriExactBody = `${ramadanPrefix}সেহরির শেষ সময় হয়েছে (${sehriTimeStr})। নিয়ত করে ফজরের প্রস্তুতি নিন।${sehriNoteSuffix}`;
+
+    const iftarPreBody = settings.iftarReminderType === 'custom_time'
+        ? `${ramadanPrefix}ইফতারের নির্ধারিত রিমাইন্ডার (${formatEnTime12(parseHHMMOnDate(today, settings.iftarCustomReminderTime))})। ইফতার: ${iftarTimeStr}।${iftarNoteSuffix}`
+        : `${ramadanPrefix}ইফতারের আর ${toBengaliNumber(settings.iftarMinutesBefore)} মিনিট বাকি (ইফতার: ${iftarTimeStr})। ইফতার ও দোয়ার প্রস্তুতি নিন।${iftarNoteSuffix}`;
+
+    const iftarExactBody = `${ramadanPrefix}আলহামদুলিল্লাহ! ইফতারের সময় হয়েছে (${iftarTimeStr})। বিসমিল্লাহ বলে ইফতার শুরু করুন।${iftarNoteSuffix}`;
+
+    return {
+        sehriTimeStr,
+        iftarTimeStr,
+        sehriPreTitle: 'সেহরির রিমাইন্ডার • হিসাবনামা',
+        sehriPreBody,
+        sehriExactTitle: 'সেহরির সময় শেষ • হিসাবনামা',
+        sehriExactBody,
+        iftarPreTitle: 'ইফতারের রিমাইন্ডার • হিসাবনামা',
+        iftarPreBody,
+        iftarExactTitle: 'ইফতারের সময় হয়েছে • হিসাবনামা',
+        iftarExactBody,
+    };
+};
+
+export const cancelRamadanNotifications = async () => {
+    try {
+        if (!Capacitor.isNativePlatform()) return;
+        const pending = await LocalNotifications.getPending();
+        const ramadanPending = (pending.notifications || []).filter(
+            (n) => n.id >= RAMADAN_ID_START && n.id <= RAMADAN_ID_END
+        );
+        if (ramadanPending.length > 0) {
+            await LocalNotifications.cancel({ notifications: ramadanPending });
+        }
+    } catch (err) {
+        console.error('Error cancelling Ramadan notifications:', err);
+    }
+};
+
+export const scheduleRamadanNotifications = async (settings, autoFajr, autoMaghrib, districtOffset = 0, userCoords = null) => {
+    try {
+        await cancelRamadanNotifications();
+
+        // Strict guard: NEVER schedule Ramadan reminders before Ramadan starts (Hijri Month 9)
+        const currentState = getDynamicRamadanEidState(new Date());
+        if (!currentState.isRamadan) {
+            return;
+        }
+
+        if (!settings.sehriReminderEnabled && !settings.iftarReminderEnabled) {
+            return;
+        }
+
+        if (!Capacitor.isNativePlatform()) {
+            console.log('LocalNotifications (Ramadan): Web preview mode — settings saved, native schedule skipped.');
+            return;
+        }
+
+        const perm = await LocalNotifications.checkPermissions();
+        if (perm.display !== 'granted') {
+            const req = await LocalNotifications.requestPermissions();
+            if (req.display !== 'granted') return;
+        }
+
+        await LocalNotifications.createChannel({
+            id: 'prayer_alerts',
+            name: 'সালাত সতর্কতা',
+            description: 'নামাজ ও রমজানের সময়ের নোটিফিকেশন',
+            importance: 5,
+            visibility: 1,
+            vibration: true,
+            lights: true,
+            lightColor: '#27936E',
+        });
+
+        const notifications = [];
+        let nextId = RAMADAN_ID_START;
+        const now = new Date();
+
+        const pushItem = (atDate, title, body) => {
+            if (!atDate || atDate <= now || nextId > RAMADAN_ID_END) return;
+            notifications.push({
+                id: nextId++,
+                title,
+                body,
+                largeBody: body,
+                summaryText: body,
+                schedule: { at: atDate },
+                sound: 'default',
+                smallIcon: 'ic_stat_notification',
+                largeIcon: 'icon',
+                iconColor: '#D4AF37',
+                channelId: 'prayer_alerts',
+                extra: {
+                    tab: 'islamic',
+                    actionId: 'open_islamic_page',
+                    category: 'ramadan',
+                },
+            });
+        };
+
+        for (let dayOffset = 0; dayOffset < 7; dayOffset++) {
+            const targetDay = new Date();
+            targetDay.setDate(targetDay.getDate() + dayOffset);
+
+            const targetHijri = gregorianDateToHijri(targetDay);
+            if (targetHijri.month !== 9) continue;
+
+            const dayNum = targetHijri.day;
+            const autoDayTimes = getAutoSehriIftarForDate(targetDay, districtOffset, userCoords);
+            const { sehriDate: baseSehri, iftarDate: baseIftar } = resolveEffectiveRamadanDayTimes(
+                settings,
+                dayNum,
+                targetDay,
+                autoDayTimes.fajr || autoFajr,
+                autoDayTimes.maghrib || autoMaghrib
+            );
+
+            const dayPreview = buildRamadanNotificationPreview(settings, baseSehri, baseIftar, dayNum);
+
+            // 1. Sehri notifications for this specific Ramadan day
+            if (settings.sehriReminderEnabled && baseSehri) {
+                if (settings.sehriReminderType === 'custom_time') {
+                    const customRem = parseHHMMOnDate(targetDay, settings.sehriCustomReminderTime);
+                    pushItem(customRem, dayPreview.sehriPreTitle, dayPreview.sehriPreBody);
+                } else if (settings.sehriMinutesBefore > 0) {
+                    const preDate = new Date(baseSehri.getTime() - settings.sehriMinutesBefore * 60000);
+                    pushItem(preDate, dayPreview.sehriPreTitle, dayPreview.sehriPreBody);
+                }
+
+                if (settings.sehriExactAlert) {
+                    pushItem(baseSehri, dayPreview.sehriExactTitle, dayPreview.sehriExactBody);
+                }
+            }
+
+            // 2. Iftar notifications for this specific Ramadan day
+            if (settings.iftarReminderEnabled && baseIftar) {
+                if (settings.iftarReminderType === 'custom_time') {
+                    const customRem = parseHHMMOnDate(targetDay, settings.iftarCustomReminderTime);
+                    pushItem(customRem, dayPreview.iftarPreTitle, dayPreview.iftarPreBody);
+                } else if (settings.iftarMinutesBefore > 0) {
+                    const preDate = new Date(baseIftar.getTime() - settings.iftarMinutesBefore * 60000);
+                    pushItem(preDate, dayPreview.iftarPreTitle, dayPreview.iftarPreBody);
+                }
+
+                if (settings.iftarExactAlert) {
+                    pushItem(baseIftar, dayPreview.iftarExactTitle, dayPreview.iftarExactBody);
+                }
+            }
+        }
+
+        if (notifications.length > 0) {
+            await LocalNotifications.schedule({ notifications });
+        }
+    } catch (err) {
+        console.error('Error scheduling Ramadan notifications:', err);
     }
 };

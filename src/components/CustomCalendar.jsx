@@ -1,4 +1,5 @@
 import React, { useState, useContext, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { 
     ChevronLeft, 
     ChevronRight, 
@@ -10,8 +11,7 @@ import {
     TrendingUp,
     Coffee,
     Briefcase,
-    CheckCircle2,
-    Sparkles
+    CheckCircle2
 } from 'lucide-react';
 import { AppContext } from '../context/AppContext';
 import { toBengaliNumber } from '../utils/bengaliUtils';
@@ -430,7 +430,10 @@ const CustomCalendar = () => {
                                         ? 'bg-purple-500/20 text-purple-300 border border-purple-500/30' 
                                         : 'bg-white/20 text-white backdrop-blur-md'
                                 }`}>
-                                    <Sparkles size={11} className="text-amber-300" />
+                                    <svg width="13" height="13" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                                        <circle cx="10" cy="10" r="8.5" fill="#FDE047" />
+                                        <path d="M6.5 10.2L8.8 12.5L13.8 7.5" stroke="#065F46" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+                                    </svg>
                                     <span>{language === 'bn' ? 'চলতি মাসের অগ্রগতি' : 'Month Progress'}</span>
                                 </div>
                                 
@@ -654,16 +657,26 @@ const CustomCalendar = () => {
                 </div>
             </div>
 
-            {/* Clickable Month-Year Picker Dialog */}
-            <AnimatePresence>
-                {showPicker && (
-                    <div className="fixed inset-0 bg-black/70 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+            {/* Clickable Month-Year Picker Dialog (React Portal -> document.body, z-[9999]) */}
+            {typeof document !== 'undefined' && createPortal(
+                <AnimatePresence>
+                    {showPicker && (
                         <motion.div
-                            initial={{ scale: 0.95, opacity: 0 }}
-                            animate={{ scale: 1, opacity: 1 }}
-                            exit={{ scale: 0.95, opacity: 0 }}
-                            className="bg-gray-950 border border-purple-500/20 rounded-[2.5rem] p-6 w-full max-w-sm flex flex-col max-h-[80vh] text-white shadow-2xl"
+                            initial={{ opacity: 0 }}
+                            animate={{ opacity: 1 }}
+                            exit={{ opacity: 0 }}
+                            transition={{ duration: 0.2 }}
+                            onClick={() => setShowPicker(false)}
+                            className="fixed inset-0 w-screen h-screen h-[100dvh] bg-black/70 backdrop-blur-xs z-[9999] flex items-center justify-center p-4 font-siliguri"
                         >
+                            <motion.div
+                                initial={{ scale: 0.93, opacity: 0 }}
+                                animate={{ scale: 1, opacity: 1 }}
+                                exit={{ scale: 0.93, opacity: 0 }}
+                                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                                onClick={(e) => e.stopPropagation()}
+                                className="bg-gray-950 border border-purple-500/20 rounded-[2.5rem] p-6 w-full max-w-sm flex flex-col max-h-[82dvh] text-white shadow-2xl"
+                            >
                             <div className="flex justify-between items-center mb-4 pb-2 border-b border-gray-900">
                                 <h3 className="text-sm font-black text-purple-400 uppercase tracking-wider">
                                     {language === 'bn' ? 'মাস ও বছর নির্বাচন করুন' : 'Select Month & Year'}
@@ -736,10 +749,12 @@ const CustomCalendar = () => {
                             >
                                 {language === 'bn' ? 'ঠিক আছে' : 'Apply'}
                             </button>
+                            </motion.div>
                         </motion.div>
-                    </div>
-                )}
-            </AnimatePresence>
+                    )}
+                </AnimatePresence>,
+                document.body
+            )}
         </div>
     );
 };

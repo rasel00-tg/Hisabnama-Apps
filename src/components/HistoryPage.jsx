@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useContext, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useContext, useMemo, useCallback, memo } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowLeft, Clock, Calendar, Eye, Trash2, Check, Download, AlertTriangle, Banknote, ShieldCheck } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -10,6 +10,77 @@ import { Filesystem, Directory } from '@capacitor/filesystem';
 const HISTORY_STORAGE_KEY = 'amar_hisab_cash_calculator_history';
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 const NOTES_LIST = [1000, 500, 200, 100, 50, 20, 10, 5, 2, 1];
+const HEADLINE_FONT_FAMILY = "'AlinurTotsomo', 'Alinur Totsomo', 'Hind Siliguri', sans-serif";
+
+// Memoized History Record Card for 60fps smooth list scrolling
+const HistoryRecordCard = memo(({ item, displayDate, language, onOpenDetail, onRequestDelete }) => {
+    return (
+        <div
+            onClick={() => onOpenDetail(item)}
+            style={{
+                contentVisibility: 'auto',
+                containIntrinsicSize: 'auto 82px',
+                touchAction: 'manipulation',
+                WebkitTapHighlightColor: 'transparent',
+            }}
+            className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700/80 rounded-2xl p-4 shadow-xs hover:border-emerald-500 transition-[border-color,transform] duration-150 flex items-center justify-between cursor-pointer active:scale-[0.985]"
+        >
+            <div className="flex items-center space-x-3.5 min-w-0">
+                <div className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 p-1.5 flex items-center justify-center border border-emerald-500/15 shadow-xs shrink-0 overflow-hidden">
+                    <img
+                        src="/appicon.png"
+                        alt="App Icon"
+                        loading="lazy"
+                        decoding="async"
+                        className="w-full h-full object-contain shrink-0 rounded-lg drop-shadow-xs"
+                        onError={(e) => { e.currentTarget.src = '/icon.png'; }}
+                    />
+                </div>
+                <div className="min-w-0">
+                    <div className="flex items-center space-x-1.5 text-xs text-gray-500 dark:text-gray-400 font-bold mb-0.5">
+                        <Calendar size={13} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
+                        <span className="truncate">{displayDate}</span>
+                    </div>
+                    <div className="flex items-center space-x-2">
+                        <span className="text-lg font-black text-emerald-700 dark:text-emerald-400 tabular-nums">
+                            ৳{language === 'bn' ? toBengaliNumber(item.totalAmount.toLocaleString()) : item.totalAmount.toLocaleString()}
+                        </span>
+                        <span className="text-xs font-bold text-gray-500 dark:text-gray-400 bg-gray-100 dark:bg-gray-700/50 px-2 py-0.5 rounded-lg whitespace-nowrap">
+                            {language === 'bn' ? toBengaliNumber(item.totalNotes) : item.totalNotes} টি নোট
+                        </span>
+                    </div>
+                </div>
+            </div>
+
+            <div className="flex items-center space-x-1.5 shrink-0">
+                <button
+                    type="button"
+                    onClick={(e) => {
+                        e.stopPropagation();
+                        onOpenDetail(item);
+                    }}
+                    style={{ touchAction: 'manipulation' }}
+                    className="p-2.5 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 rounded-xl transition-transform active:scale-90"
+                    title="বিস্তারিত"
+                >
+                    <Eye size={18} />
+                </button>
+                <button
+                    type="button"
+                    onClick={(e) => {
+                        e.stopPropagation();
+                        onRequestDelete(item);
+                    }}
+                    style={{ touchAction: 'manipulation' }}
+                    className="p-2.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-xl transition-transform active:scale-90"
+                    title="ডিলিট"
+                >
+                    <Trash2 size={18} />
+                </button>
+            </div>
+        </div>
+    );
+});
 
 // Colorful note row style presets for UI Modal
 const NOTE_ROW_STYLES = {
@@ -527,36 +598,100 @@ const HistoryPage = ({ onBack }) => {
         return historyList.reduce((acc, curr) => acc + (curr.totalAmount || 0), 0);
     }, [historyList]);
 
+    // Memoized prepared list with pre-formatted dates for smooth 60fps scrolling
+    const preparedHistoryList = useMemo(() => {
+        return historyList.map((item) => ({
+            item,
+            displayDate: item.timestamp
+                ? formatBengaliFullDateTime(item.timestamp)
+                : (item.formattedDate || ''),
+        }));
+    }, [historyList]);
+
+    const handleOpenDetail = useCallback((item) => {
+        setSelectedDetail(item);
+        setIsExpanded(false);
+    }, []);
+
+    const handleRequestDelete = useCallback((item) => {
+        setItemToDelete(item);
+    }, []);
+
+    // Lock background page scroll while any full-screen modal/details view is open
+    const isAnyModalOpen = Boolean(selectedDetail || itemToDelete || showClearAllModal);
+    useEffect(() => {
+        if (!isAnyModalOpen) return;
+        const prevBodyOverflow = document.body.style.overflow;
+        const prevHtmlOverflow = document.documentElement.style.overflow;
+        document.body.style.overflow = 'hidden';
+        document.documentElement.style.overflow = 'hidden';
+        return () => {
+            document.body.style.overflow = prevBodyOverflow;
+            document.documentElement.style.overflow = prevHtmlOverflow;
+        };
+    }, [isAnyModalOpen]);
+
     return (
-        <div className="space-y-6 pb-24 fade-in font-siliguri max-w-2xl mx-auto">
-            {/* Top Navigation Bar */}
-            <div className="flex items-center justify-between">
-                <div className="flex items-center space-x-3">
-                    <button
-                        onClick={onBack}
-                        className="p-3 bg-white dark:bg-gray-800 rounded-2xl shadow-md text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-gray-700 transition-all active:scale-95 border border-emerald-500/10"
-                    >
-                        <ArrowLeft size={22} />
-                    </button>
-                    <div>
-                        <h2 className="text-xl font-black text-emerald-800 dark:text-white flex items-center space-x-2">
-                            <Clock size={20} className="text-emerald-600 dark:text-emerald-400" />
-                            <span>{language === 'bn' ? 'ক্যাশ হিস্ট্রি রেকর্ড' : 'Cash History Records'}</span>
+        <motion.div
+            initial={{ opacity: 0, y: 14 }}
+            animate={{ opacity: 1, y: 0, transitionEnd: { transform: 'none' } }}
+            exit={{ opacity: 0, y: 10 }}
+            transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+            style={{
+                overscrollBehavior: 'contain',
+            }}
+            className="min-h-screen min-h-[100dvh] space-y-5 pb-24 px-3 pt-2 font-siliguri max-w-2xl mx-auto"
+        >
+            {/* Top Navigation Bar (True Center 3-Column Grid: 44px | 1fr | 44px) */}
+            <div className="grid grid-cols-[44px_1fr_44px] items-center gap-2">
+                <button
+                    type="button"
+                    onClick={onBack}
+                    style={{
+                        touchAction: 'manipulation',
+                        WebkitTapHighlightColor: 'transparent',
+                        transition: 'transform 100ms ease-out',
+                    }}
+                    className="w-11 h-11 bg-white dark:bg-gray-800 rounded-2xl shadow-md text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-gray-700 active:scale-[0.92] border border-emerald-500/15 flex items-center justify-center cursor-pointer"
+                    aria-label={language === 'bn' ? 'ফিরে যান' : 'Go Back'}
+                >
+                    <ArrowLeft size={21} />
+                </button>
+
+                {/* True-Centered Colorful Headline */}
+                <div className="flex flex-col items-center justify-center text-center min-w-0">
+                    <div className="inline-flex flex-col items-center px-3.5 py-1.5 rounded-2xl bg-gradient-to-r from-emerald-500/10 via-teal-500/12 to-cyan-500/10 dark:from-emerald-500/15 dark:via-teal-500/15 dark:to-cyan-500/15 border border-emerald-500/20 shadow-2xs">
+                        <h2
+                            style={{ fontFamily: HEADLINE_FONT_FAMILY }}
+                            className="text-xl sm:text-[22px] font-bold bg-gradient-to-r from-emerald-700 via-teal-600 to-cyan-600 dark:from-emerald-300 dark:via-teal-300 dark:to-cyan-300 bg-clip-text text-transparent leading-snug tracking-wide whitespace-nowrap"
+                        >
+                            {language === 'bn' ? 'ক্যাশ হিস্ট্রি রেকর্ড' : 'Cash History Records'}
                         </h2>
-                        <p className="text-xs text-gray-500 dark:text-gray-400 font-bold">
-                            {language === 'bn' ? 'সর্বশেষ ১ মাসের সংরক্ষিত হিসাব' : 'Last 1 month saved calculations'}
-                        </p>
+                        <span className="w-16 h-[3px] rounded-full bg-gradient-to-r from-emerald-500 via-teal-500 to-cyan-500 mt-0.5" />
                     </div>
+                    <p className="text-[11px] text-gray-500 dark:text-gray-400 font-bold mt-1">
+                        {language === 'bn' ? 'সর্বশেষ ১ মাসের সংরক্ষিত হিসাব' : 'Last 1 month saved calculations'}
+                    </p>
                 </div>
 
-                {historyList.length > 0 && (
+                {/* Balanced Right Column (44px) for Mathematical True Center */}
+                {historyList.length > 0 ? (
                     <button
+                        type="button"
                         onClick={() => setShowClearAllModal(true)}
-                        className="px-3.5 py-2 rounded-xl bg-rose-50 dark:bg-rose-950/30 hover:bg-rose-100 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-800 text-xs font-bold transition-all active:scale-95 flex items-center space-x-1"
+                        style={{
+                            touchAction: 'manipulation',
+                            WebkitTapHighlightColor: 'transparent',
+                            transition: 'transform 100ms ease-out',
+                        }}
+                        className="w-11 h-11 rounded-2xl bg-rose-50 dark:bg-rose-950/35 hover:bg-rose-100 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-800/70 active:scale-[0.92] flex items-center justify-center shadow-xs cursor-pointer"
+                        title={language === 'bn' ? 'সব মুছুন' : 'Clear All'}
+                        aria-label={language === 'bn' ? 'সব মুছুন' : 'Clear All'}
                     >
-                        <Trash2 size={14} />
-                        <span>{language === 'bn' ? 'সব মুছুন' : 'Clear All'}</span>
+                        <Trash2 size={18} />
                     </button>
+                ) : (
+                    <div className="w-11 h-11" aria-hidden="true" />
                 )}
             </div>
 
@@ -583,11 +718,27 @@ const HistoryPage = ({ onBack }) => {
                 </div>
             </div>
 
-            {/* Loading Skeleton / Empty State / List */}
+            {/* Loading Shimmer / Empty State / GPU-Optimized Memoized List */}
             {isLoading ? (
-                <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700/80 rounded-3xl p-8 text-center space-y-3 shadow-xs animate-pulse">
-                    <div className="w-12 h-12 bg-emerald-100 dark:bg-gray-700 rounded-full mx-auto"></div>
-                    <div className="h-4 bg-gray-200 dark:bg-gray-700 rounded w-1/3 mx-auto"></div>
+                <div className="space-y-3" aria-busy="true">
+                    {[0, 1, 2].map((idx) => (
+                        <div
+                            key={idx}
+                            className="bg-white dark:bg-gray-800 border border-gray-200/80 dark:border-gray-700/70 rounded-2xl p-4 flex items-center justify-between shadow-xs animate-pulse"
+                        >
+                            <div className="flex items-center space-x-3.5">
+                                <div className="w-11 h-11 rounded-2xl bg-emerald-100/80 dark:bg-gray-700 shrink-0" />
+                                <div className="space-y-2">
+                                    <div className="h-3 w-32 bg-gray-200 dark:bg-gray-700 rounded-md" />
+                                    <div className="h-4 w-24 bg-emerald-100 dark:bg-gray-700 rounded-md" />
+                                </div>
+                            </div>
+                            <div className="flex items-center space-x-2">
+                                <div className="w-9 h-9 rounded-xl bg-gray-100 dark:bg-gray-700" />
+                                <div className="w-9 h-9 rounded-xl bg-gray-100 dark:bg-gray-700" />
+                            </div>
+                        </div>
+                    ))}
                 </div>
             ) : historyList.length === 0 ? (
                 <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700/80 rounded-3xl p-12 text-center space-y-4 shadow-sm">
@@ -610,248 +761,264 @@ const HistoryPage = ({ onBack }) => {
                     </button>
                 </div>
             ) : (
-                <div className="space-y-3">
-                    {historyList.map((item) => {
-                        const displayDate = item.timestamp ? formatBengaliFullDateTime(item.timestamp) : (item.formattedDate || '');
-                        return (
-                            <div
-                                key={item.id}
-                                onClick={() => {
-                                    setSelectedDetail(item);
-                                    setIsExpanded(false);
-                                }}
-                                className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700/80 rounded-2xl p-4 shadow-xs hover:border-emerald-500 transition-all flex items-center justify-between cursor-pointer active:scale-99"
-                            >
-                                <div className="flex items-center space-x-3.5">
-                                    <div className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 p-1.5 flex items-center justify-center border border-emerald-500/15 shadow-xs shrink-0 overflow-hidden">
-                                        <img
-                                            src="/appicon.png"
-                                            alt="App Icon"
-                                            className="w-full h-full object-contain shrink-0 rounded-lg drop-shadow-xs"
-                                            onError={(e) => { e.currentTarget.src = '/icon.png'; }}
-                                        />
-                                    </div>
-                                    <div>
-                                        <div className="flex items-center space-x-1.5 text-xs text-gray-500 dark:text-gray-400 font-bold mb-0.5">
-                                            <Calendar size={13} className="text-emerald-600 dark:text-emerald-400" />
-                                            <span>{displayDate}</span>
-                                        </div>
-                                        <div className="flex items-center space-x-2">
-                                            <span className="text-lg font-black text-emerald-700 dark:text-emerald-400">
-                                                ৳{language === 'bn' ? toBengaliNumber(item.totalAmount.toLocaleString()) : item.totalAmount.toLocaleString()}
-                                            </span>
-                                            <span className="text-xs font-bold text-gray-500 dark:text-gray-400 bg-gray-100 dark:bg-gray-700/50 px-2 py-0.5 rounded-lg">
-                                                {language === 'bn' ? toBengaliNumber(item.totalNotes) : item.totalNotes} টি নোট
-                                            </span>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <div className="flex items-center space-x-1.5">
-                                    <button
-                                        onClick={(e) => {
-                                            e.stopPropagation();
-                                            setSelectedDetail(item);
-                                            setIsExpanded(false);
-                                        }}
-                                        className="p-2.5 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 rounded-xl transition-all"
-                                        title="বিস্তারিত"
-                                    >
-                                        <Eye size={18} />
-                                    </button>
-                                    <button
-                                        onClick={(e) => {
-                                            e.stopPropagation();
-                                            setItemToDelete(item);
-                                        }}
-                                        className="p-2.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-xl transition-all"
-                                        title="ডিলিট"
-                                    >
-                                        <Trash2 size={18} />
-                                    </button>
-                                </div>
-                            </div>
-                        );
-                    })}
+                <div
+                    style={{
+                        overscrollBehavior: 'contain',
+                        transform: 'translateZ(0)',
+                    }}
+                    className="space-y-3"
+                >
+                    {preparedHistoryList.map(({ item, displayDate }) => (
+                        <HistoryRecordCard
+                            key={item.id}
+                            item={item}
+                            displayDate={displayDate}
+                            language={language}
+                            onOpenDetail={handleOpenDetail}
+                            onRequestDelete={handleRequestDelete}
+                        />
+                    ))}
                 </div>
             )}
 
-            {/* Modal: Item Detail View (Optimized with Expand/Collapse & Sticky Bottom Action Bar) */}
-            <AnimatePresence>
-                {selectedDetail && (
-                    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+            {/* Modal: Full-Screen Item Detail View (React Portal -> document.body) */}
+            {typeof document !== 'undefined' && createPortal(
+                <AnimatePresence>
+                    {selectedDetail && (
                         <motion.div
-                            initial={{ scale: 0.9, opacity: 0 }}
-                            animate={{ scale: 1, opacity: 1 }}
-                            exit={{ scale: 0.9, opacity: 0 }}
-                            className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-3xl p-5 max-w-md w-full shadow-2xl relative overflow-hidden max-h-[88vh] flex flex-col justify-between"
+                            initial={{ opacity: 0 }}
+                            animate={{ opacity: 1 }}
+                            exit={{ opacity: 0 }}
+                            transition={{ duration: 0.2 }}
+                            onClick={() => {
+                                setSelectedDetail(null);
+                                setIsExpanded(false);
+                            }}
+                            style={{
+                                paddingTop: 'max(env(safe-area-inset-top, 0px), 12px)',
+                                paddingBottom: 'max(env(safe-area-inset-bottom, 0px), 12px)',
+                            }}
+                            className="fixed inset-0 w-screen h-screen h-[100dvh] z-[9999] flex items-center justify-center p-3 sm:p-4 bg-black/65 backdrop-blur-xs font-siliguri"
                         >
-                            {/* Modal Header & Date */}
-                            <div className="flex flex-col items-center justify-center text-center border-b border-gray-100 dark:border-gray-800 pb-2.5 relative w-full shrink-0">
-                                <button
-                                    onClick={() => {
-                                        setSelectedDetail(null);
-                                        setIsExpanded(false);
-                                    }}
-                                    className="absolute right-0 top-0 p-1.5 text-gray-400 hover:text-gray-600 rounded-full font-bold"
-                                >
-                                    ✕
-                                </button>
-                                <h3 className="text-lg font-black text-gray-900 dark:text-white">
-                                    হিসাবের রসিদ ও বিবরণী
-                                </h3>
-                                <div className="mt-1">
-                                    <span className="inline-block whitespace-nowrap text-xs font-bold text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 px-3.5 py-0.5 rounded-full border border-emerald-200 dark:border-emerald-800">
-                                        তারিখ: {selectedDetail.timestamp ? formatBengaliFullDateTime(selectedDetail.timestamp) : (selectedDetail.formattedDate || formatBengaliFullDateTime(Date.now()))}
-                                    </span>
-                                </div>
-                            </div>
-
-                            {/* Centrally Balanced Grand Total Card */}
-                            <div className="w-full bg-gradient-to-r from-emerald-600 to-teal-700 text-white shadow-md rounded-2xl p-3.5 text-center space-y-0.5 relative overflow-hidden shrink-0 my-2">
-                                <p className="text-[11px] uppercase tracking-widest text-emerald-100 font-bold">
-                                    মোট ক্যাশ পরিমাণ
-                                </p>
-                                <h1 className="text-3xl font-extrabold text-amber-300 drop-shadow-sm tracking-tight">
-                                    ৳{selectedDetail.totalAmount.toLocaleString()}
-                                </h1>
-                                <div className="pt-0.5 flex justify-center">
-                                    <span className="inline-block text-[11px] font-black text-emerald-950 bg-amber-300 px-3.5 py-0.5 rounded-full shadow-xs">
-                                        মোট নোট: {selectedDetail.totalNotes} টি
-                                    </span>
-                                </div>
-                            </div>
-
-                            {/* Scrollable Notes Breakdown Area */}
-                            <div className="flex-1 overflow-y-auto pr-1 space-y-1.5 no-scrollbar border-t border-b border-gray-100 dark:border-gray-800 py-2 min-h-0">
-                                <p className="text-[11px] font-black text-gray-500 uppercase tracking-wider mb-1">
-                                    নোটের বিস্তারিত হিসাব:
-                                </p>
-                                {displayedNotes.map((noteValue) => {
-                                    const count = selectedDetail.counts?.[noteValue] || 0;
-                                    const style = NOTE_ROW_STYLES[noteValue] || NOTE_ROW_STYLES[1];
-
-                                    return (
-                                        <div
-                                            key={noteValue}
-                                            className={`flex items-center justify-between py-1.5 px-3 rounded-xl border text-xs font-bold transition-all ${style.bg}`}
-                                        >
-                                            <span className="font-extrabold text-xs sm:text-sm">
-                                                ৳{noteValue}
-                                            </span>
-                                            <span className={`px-2 py-0.5 rounded-md text-[10px] sm:text-[11px] font-black border ${style.badge}`}>
-                                                {count} টি
-                                            </span>
-                                            <span className={`font-extrabold text-xs sm:text-sm ${style.subtotal}`}>
-                                                ৳{(noteValue * count).toLocaleString()}
-                                            </span>
-                                        </div>
-                                    );
-                                })}
-
-                                {/* Expand / Collapse Button if active notes > 4 */}
-                                {activeNotesList.length > 4 && (
+                            <motion.div
+                                initial={{ scale: 0.95, y: 18, opacity: 0 }}
+                                animate={{ scale: 1, y: 0, opacity: 1 }}
+                                exit={{ scale: 0.95, y: 14, opacity: 0 }}
+                                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                                onClick={(e) => e.stopPropagation()}
+                                className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-3xl p-5 max-w-md w-full h-full max-h-[92dvh] shadow-2xl relative overflow-hidden flex flex-col justify-between"
+                            >
+                                {/* Modal Header & Date */}
+                                <div className="flex flex-col items-center justify-center text-center border-b border-gray-100 dark:border-gray-800 pb-2.5 relative w-full shrink-0">
                                     <button
-                                        onClick={() => setIsExpanded(!isExpanded)}
-                                        className="w-full py-1.5 px-3 mt-1 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/50 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 rounded-xl font-black text-xs flex items-center justify-center space-x-1 transition-all border border-emerald-200 dark:border-emerald-800/60 active:scale-98 shadow-xs"
-                                    >
-                                        <span>{isExpanded ? 'সংক্ষিপ্ত করুন (▲)' : `পুরো হিসাব দেখুন (${toBengaliNumber(activeNotesList.length)}টি নোট) (▼)`}</span>
-                                    </button>
-                                )}
-                            </div>
-
-                            {/* Sticky / Fixed Bottom Action Section */}
-                            <div className="sticky bottom-0 bg-white/95 dark:bg-gray-900/95 backdrop-blur-md pt-2 pb-1 border-t border-gray-100 dark:border-gray-800 shrink-0 space-y-2">
-                                <p className="text-[10px] text-gray-400 dark:text-gray-500 font-semibold text-center">
-                                    এটা অটোমেটিক সিস্টেম জেনারেট রসিদ
-                                </p>
-
-                                <div className="flex items-center justify-between gap-2.5 w-full">
-                                    <button
-                                        onClick={handleDownloadImage}
-                                        disabled={isDownloading}
-                                        className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-700 active:scale-98 text-white font-black text-xs rounded-xl shadow-md flex items-center justify-center space-x-1.5 transition-all"
-                                    >
-                                        <Download size={15} />
-                                        <span>{isDownloading ? 'রসিদ তৈরি হচ্ছে...' : 'সম্পূর্ণ রসিদ ডাউনলোড'}</span>
-                                    </button>
-                                    <button
+                                        type="button"
                                         onClick={() => {
                                             setSelectedDetail(null);
                                             setIsExpanded(false);
                                         }}
-                                        className="py-2.5 px-4 bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 font-bold text-xs rounded-xl hover:bg-gray-200 dark:hover:bg-gray-700 transition-all active:scale-98"
+                                        className="absolute right-0 top-0 p-1.5 text-gray-400 hover:text-gray-600 rounded-full font-bold cursor-pointer"
+                                        aria-label="বন্ধ করুন"
                                     >
-                                        বন্ধ করুন
+                                        ✕
+                                    </button>
+                                    <h3 className="text-lg font-black text-gray-900 dark:text-white">
+                                        হিসাবের রসিদ ও বিবরণী
+                                    </h3>
+                                    <div className="mt-1">
+                                        <span className="inline-block whitespace-nowrap text-xs font-bold text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 px-3.5 py-0.5 rounded-full border border-emerald-200 dark:border-emerald-800">
+                                            তারিখ: {selectedDetail.timestamp ? formatBengaliFullDateTime(selectedDetail.timestamp) : (selectedDetail.formattedDate || formatBengaliFullDateTime(Date.now()))}
+                                        </span>
+                                    </div>
+                                </div>
+
+                                {/* Centrally Balanced Grand Total Card */}
+                                <div className="w-full bg-gradient-to-r from-emerald-600 to-teal-700 text-white shadow-md rounded-2xl p-3.5 text-center space-y-0.5 relative overflow-hidden shrink-0 my-2">
+                                    <p className="text-[11px] uppercase tracking-widest text-emerald-100 font-bold">
+                                        মোট ক্যাশ পরিমাণ
+                                    </p>
+                                    <h1 className="text-3xl font-extrabold text-amber-300 drop-shadow-sm tracking-tight">
+                                        ৳{selectedDetail.totalAmount.toLocaleString()}
+                                    </h1>
+                                    <div className="pt-0.5 flex justify-center">
+                                        <span className="inline-block text-[11px] font-black text-emerald-950 bg-amber-300 px-3.5 py-0.5 rounded-full shadow-xs">
+                                            মোট নোট: {selectedDetail.totalNotes} টি
+                                        </span>
+                                    </div>
+                                </div>
+
+                                {/* Scrollable Notes Breakdown Area */}
+                                <div className="flex-1 overflow-y-auto overscroll-contain pr-1 space-y-1.5 no-scrollbar border-t border-b border-gray-100 dark:border-gray-800 py-2 min-h-0">
+                                    <p className="text-[11px] font-black text-gray-500 uppercase tracking-wider mb-1">
+                                        নোটের বিস্তারিত হিসাব:
+                                    </p>
+                                    {displayedNotes.map((noteValue) => {
+                                        const count = selectedDetail.counts?.[noteValue] || 0;
+                                        const style = NOTE_ROW_STYLES[noteValue] || NOTE_ROW_STYLES[1];
+
+                                        return (
+                                            <div
+                                                key={noteValue}
+                                                className={`flex items-center justify-between py-1.5 px-3 rounded-xl border text-xs font-bold transition-all ${style.bg}`}
+                                            >
+                                                <span className="font-extrabold text-xs sm:text-sm">
+                                                    ৳{noteValue}
+                                                </span>
+                                                <span className={`px-2 py-0.5 rounded-md text-[10px] sm:text-[11px] font-black border ${style.badge}`}>
+                                                    {count} টি
+                                                </span>
+                                                <span className={`font-extrabold text-xs sm:text-sm ${style.subtotal}`}>
+                                                    ৳{(noteValue * count).toLocaleString()}
+                                                </span>
+                                            </div>
+                                        );
+                                    })}
+
+                                    {/* Expand / Collapse Button if active notes > 4 */}
+                                    {activeNotesList.length > 4 && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setIsExpanded(!isExpanded)}
+                                            className="w-full py-1.5 px-3 mt-1 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/50 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 rounded-xl font-black text-xs flex items-center justify-center space-x-1 transition-all border border-emerald-200 dark:border-emerald-800/60 active:scale-98 shadow-xs"
+                                        >
+                                            <span>{isExpanded ? 'সংক্ষিপ্ত করুন (▲)' : `পুরো হিসাব দেখুন (${toBengaliNumber(activeNotesList.length)}টি নোট) (▼)`}</span>
+                                        </button>
+                                    )}
+                                </div>
+
+                                {/* Sticky / Fixed Bottom Action Section */}
+                                <div className="sticky bottom-0 bg-white/95 dark:bg-gray-900/95 backdrop-blur-md pt-2 pb-1 border-t border-gray-100 dark:border-gray-800 shrink-0 space-y-2">
+                                    <p className="text-[10px] text-gray-400 dark:text-gray-500 font-semibold text-center">
+                                        এটা অটোমেটিক সিস্টেম জেনারেট রসিদ
+                                    </p>
+
+                                    <div className="flex items-center justify-between gap-2.5 w-full">
+                                        <button
+                                            type="button"
+                                            onClick={handleDownloadImage}
+                                            disabled={isDownloading}
+                                            className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-700 active:scale-98 text-white font-black text-xs rounded-xl shadow-md flex items-center justify-center space-x-1.5 transition-all cursor-pointer"
+                                        >
+                                            <Download size={15} />
+                                            <span>{isDownloading ? 'রসিদ তৈরি হচ্ছে...' : 'সম্পূর্ণ রসিদ ডাউনলোড'}</span>
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setSelectedDetail(null);
+                                                setIsExpanded(false);
+                                            }}
+                                            className="py-2.5 px-4 bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 font-bold text-xs rounded-xl hover:bg-gray-200 dark:hover:bg-gray-700 transition-all active:scale-98 cursor-pointer"
+                                        >
+                                            বন্ধ করুন
+                                        </button>
+                                    </div>
+                                </div>
+                            </motion.div>
+                        </motion.div>
+                    )}
+                </AnimatePresence>,
+                document.body
+            )}
+
+            {/* Confirmation Modal: Delete Single Item (React Portal -> document.body) */}
+            {typeof document !== 'undefined' && createPortal(
+                <AnimatePresence>
+                    {itemToDelete && (
+                        <motion.div
+                            initial={{ opacity: 0 }}
+                            animate={{ opacity: 1 }}
+                            exit={{ opacity: 0 }}
+                            transition={{ duration: 0.2 }}
+                            onClick={() => setItemToDelete(null)}
+                            className="fixed inset-0 w-screen h-screen h-[100dvh] z-[9999] flex items-center justify-center p-4 bg-black/65 backdrop-blur-xs font-siliguri"
+                        >
+                            <motion.div
+                                initial={{ scale: 0.93, y: 12, opacity: 0 }}
+                                animate={{ scale: 1, y: 0, opacity: 1 }}
+                                exit={{ scale: 0.94, y: 8, opacity: 0 }}
+                                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                                onClick={(e) => e.stopPropagation()}
+                                className="bg-white dark:bg-gray-900 rounded-3xl p-6 max-w-sm w-full shadow-2xl text-center space-y-4 border border-rose-500/20"
+                            >
+                                <div className="w-12 h-12 mx-auto rounded-2xl bg-rose-100 dark:bg-rose-950/50 flex items-center justify-center text-rose-600">
+                                    <AlertTriangle size={24} />
+                                </div>
+                                <div className="space-y-1">
+                                    <h3 className="text-base font-black text-gray-800 dark:text-white">হিস্ট্রি আইটেম মুছে ফেলবেন?</h3>
+                                    <p className="text-xs text-gray-500 dark:text-gray-400 font-medium">{itemToDelete.timestamp ? formatBengaliFullDateTime(itemToDelete.timestamp) : itemToDelete.formattedDate} তারিখের ৳{itemToDelete.totalAmount.toLocaleString()} টাকার রেকর্ডটি স্থায়ীভাবে ডিলিট হয়ে যাবে।</p>
+                                </div>
+                                <div className="flex space-x-3 pt-2">
+                                    <button
+                                        type="button"
+                                        onClick={() => handleDeleteItem(itemToDelete.id)}
+                                        className="flex-1 py-2.5 bg-rose-600 hover:bg-rose-700 active:scale-95 text-white font-bold text-xs rounded-xl shadow-md transition-transform cursor-pointer"
+                                    >
+                                        ডিলিট করুন
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setItemToDelete(null)}
+                                        className="flex-1 py-2.5 bg-gray-100 dark:bg-gray-800 active:scale-95 text-gray-700 dark:text-gray-300 font-bold text-xs rounded-xl transition-transform cursor-pointer"
+                                    >
+                                        বাতিল
                                     </button>
                                 </div>
-                            </div>
+                            </motion.div>
                         </motion.div>
-                    </div>
-                )}
-            </AnimatePresence>
+                    )}
+                </AnimatePresence>,
+                document.body
+            )}
 
-            {/* Confirmation Modal: Delete Single Item */}
-            <AnimatePresence>
-                {itemToDelete && (
-                    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-                        <div className="bg-white dark:bg-gray-900 rounded-3xl p-6 max-w-sm w-full shadow-2xl text-center space-y-4 border border-rose-500/20">
-                            <div className="w-12 h-12 mx-auto rounded-2xl bg-rose-100 dark:bg-rose-950/50 flex items-center justify-center text-rose-600">
-                                <AlertTriangle size={24} />
-                            </div>
-                            <div className="space-y-1">
-                                <h3 className="text-base font-black text-gray-800 dark:text-white">হিস্ট্রি আইটেম মুছে ফেলবেন?</h3>
-                                <p className="text-xs text-gray-500 font-medium">{itemToDelete.timestamp ? formatBengaliFullDateTime(itemToDelete.timestamp) : itemToDelete.formattedDate} তারিখের ৳{itemToDelete.totalAmount.toLocaleString()} টাকার রেকর্ডটি স্থায়ীভাবে ডিলিট হয়ে যাবে।</p>
-                            </div>
-                            <div className="flex space-x-3 pt-2">
-                                <button
-                                    onClick={() => handleDeleteItem(itemToDelete.id)}
-                                    className="flex-1 py-2.5 bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs rounded-xl shadow-md"
-                                >
-                                    ডিলিট করুন
-                                </button>
-                                <button
-                                    onClick={() => setItemToDelete(null)}
-                                    className="flex-1 py-2.5 bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 font-bold text-xs rounded-xl"
-                                >
-                                    বাতিল
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-                )}
-            </AnimatePresence>
-
-            {/* Confirmation Modal: Clear All */}
-            <AnimatePresence>
-                {showClearAllModal && (
-                    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-                        <div className="bg-white dark:bg-gray-900 rounded-3xl p-6 max-w-sm w-full shadow-2xl text-center space-y-4 border border-rose-500/20">
-                            <div className="w-12 h-12 mx-auto rounded-2xl bg-rose-100 dark:bg-rose-950/50 flex items-center justify-center text-rose-600">
-                                <Trash2 size={24} />
-                            </div>
-                            <div className="space-y-1">
-                                <h3 className="text-base font-black text-gray-800 dark:text-white">সমস্ত হিস্ট্রি মুছে ফেলবেন?</h3>
-                                <p className="text-xs text-gray-500 font-medium">আপনার সংরক্ষিত সকল ক্যাশ হিসাব স্থায়ীভাবে মুছে যাবে। এটি আর ফিরিয়ে আনা যাবে না।</p>
-                            </div>
-                            <div className="flex space-x-3 pt-2">
-                                <button
-                                    onClick={handleClearAll}
-                                    className="flex-1 py-2.5 bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs rounded-xl shadow-md"
-                                >
-                                    হ্যাঁ, মুছে ফেলুন
-                                </button>
-                                <button
-                                    onClick={() => setShowClearAllModal(false)}
-                                    className="flex-1 py-2.5 bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 font-bold text-xs rounded-xl"
-                                >
-                                    বাতিল
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-                )}
-            </AnimatePresence>
+            {/* Confirmation Modal: Clear All (React Portal -> document.body) */}
+            {typeof document !== 'undefined' && createPortal(
+                <AnimatePresence>
+                    {showClearAllModal && (
+                        <motion.div
+                            initial={{ opacity: 0 }}
+                            animate={{ opacity: 1 }}
+                            exit={{ opacity: 0 }}
+                            transition={{ duration: 0.2 }}
+                            onClick={() => setShowClearAllModal(false)}
+                            className="fixed inset-0 w-screen h-screen h-[100dvh] z-[9999] flex items-center justify-center p-4 bg-black/65 backdrop-blur-xs font-siliguri"
+                        >
+                            <motion.div
+                                initial={{ scale: 0.93, y: 12, opacity: 0 }}
+                                animate={{ scale: 1, y: 0, opacity: 1 }}
+                                exit={{ scale: 0.94, y: 8, opacity: 0 }}
+                                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                                onClick={(e) => e.stopPropagation()}
+                                className="bg-white dark:bg-gray-900 rounded-3xl p-6 max-w-sm w-full shadow-2xl text-center space-y-4 border border-rose-500/20"
+                            >
+                                <div className="w-12 h-12 mx-auto rounded-2xl bg-rose-100 dark:bg-rose-950/50 flex items-center justify-center text-rose-600">
+                                    <Trash2 size={24} />
+                                </div>
+                                <div className="space-y-1">
+                                    <h3 className="text-base font-black text-gray-800 dark:text-white">সমস্ত হিস্ট্রি মুছে ফেলবেন?</h3>
+                                    <p className="text-xs text-gray-500 dark:text-gray-400 font-medium">আপনার সংরক্ষিত সকল ক্যাশ হিসাব স্থায়ীভাবে মুছে যাবে। এটি আর ফিরিয়ে আনা যাবে না।</p>
+                                </div>
+                                <div className="flex space-x-3 pt-2">
+                                    <button
+                                        type="button"
+                                        onClick={handleClearAll}
+                                        className="flex-1 py-2.5 bg-rose-600 hover:bg-rose-700 active:scale-95 text-white font-bold text-xs rounded-xl shadow-md transition-transform cursor-pointer"
+                                    >
+                                        হ্যাঁ, মুছে ফেলুন
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowClearAllModal(false)}
+                                        className="flex-1 py-2.5 bg-gray-100 dark:bg-gray-800 active:scale-95 text-gray-700 dark:text-gray-300 font-bold text-xs rounded-xl transition-transform cursor-pointer"
+                                    >
+                                        বাতিল
+                                    </button>
+                                </div>
+                            </motion.div>
+                        </motion.div>
+                    )}
+                </AnimatePresence>,
+                document.body
+            )}
 
             {/* TOP-LEVEL ANIMATED SUCCESS POPUP: DOWNLOAD COMPLETE (React Portal) */}
             {typeof document !== 'undefined' && createPortal(
@@ -908,7 +1075,7 @@ const HistoryPage = ({ onBack }) => {
                 </AnimatePresence>,
                 document.body
             )}
-        </div>
+        </motion.div>
     );
 };
 

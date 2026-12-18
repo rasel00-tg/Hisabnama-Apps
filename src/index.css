@@ -86,4 +86,69 @@
   .animate-fade-in {
     animation: fade-in 0.5s ease-out forwards;
   }
+
+  @keyframes prayerAuroraShift {
+    0% {
+      background-position: 0% 50%;
+    }
+    50% {
+      background-position: 100% 50%;
+    }
+    100% {
+      background-position: 0% 50%;
+    }
+  }
+
+  @keyframes lanternSway {
+    0%, 100% {
+      transform: rotate(-3deg) translateZ(0);
+    }
+    50% {
+      transform: rotate(3deg) translateZ(0);
+    }
+  }
+
+  @keyframes starTwinkle {
+    0%, 100% {
+      opacity: 0.25;
+      transform: scale(0.9) translateZ(0);
+    }
+    50% {
+      opacity: 0.85;
+      transform: scale(1.12) translateZ(0);
+    }
+  }
+
+  @keyframes crescentGlow {
+    0%, 100% {
+      opacity: 0.72;
+      filter: drop-shadow(0 0 6px rgba(245, 197, 99, 0.35));
+    }
+    50% {
+      opacity: 0.98;
+      filter: drop-shadow(0 0 12px rgba(245, 197, 99, 0.65));
+    }
+  }
+
+  .prayer-hero-animated {
+    background: linear-gradient(135deg, #071A2F 0%, #0C2D48 28%, #0B3B3C 56%, #162447 82%, #091E36 100%);
+    background-size: 260% 260%;
+    animation: prayerAuroraShift 14s ease-in-out infinite;
+  }
+
+  .islamic-lantern-sway {
+    transform-origin: top center;
+    animation: lanternSway 5.6s ease-in-out infinite;
+    will-change: transform;
+  }
+
+  .islamic-star-twinkle {
+    animation: starTwinkle 4s ease-in-out infinite;
+    will-change: opacity, transform;
+  }
+
+  .islamic-crescent-glow {
+    animation: crescentGlow 6s ease-in-out infinite;
+    will-change: opacity;
+  }
 }

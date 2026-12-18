@@ -1,7 +1,8 @@
-import React, { useState, useContext, useMemo } from 'react';
+import React, { useState, useContext, useMemo, useCallback, memo } from 'react';
+import { createPortal } from 'react-dom';
 import { 
     Equal, Plus, Minus, X, RotateCcw, Percent, Calculator as CalcIcon, 
-    Tags, History, Trash2, X as CloseIcon, Landmark, Sparkles, ArrowLeft, 
+    Tags, History, Trash2, X as CloseIcon, Landmark, ArrowLeft, 
     Coins, Calendar, PieChart, ChevronsRight, ArrowRight, TrendingUp,
     Receipt, Scale, PiggyBank, Globe, ArrowDownUp, RefreshCw,
     Wallet, DollarSign, LineChart, CheckCircle2, ChevronRight,
@@ -12,6 +13,55 @@ import { AppContext } from '../context/AppContext';
 import { toBengaliNumber } from '../utils/bengaliUtils';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Haptics, ImpactStyle } from '@capacitor/haptics';
+import {
+    HubBadgeIcon,
+    StandardCalcIcon,
+    EmiLoanIcon,
+    GstVatIcon,
+    RdSavingsIcon,
+    FdVaultIcon,
+    LoanCompareIcon,
+    InterestRateIcon,
+    SipGrowthIcon,
+    CurrencyConvertIcon,
+    DiscountTagIcon,
+    ReceiptActionIcon,
+    CalcCheckActionIcon,
+} from './CalculatorHubIcons';
+
+// Memoized Hub Tool Card for instant tap response & 60fps smooth scrolling
+const HubToolCard = memo(({ item, language, onSelect }) => {
+    const IconComponent = item.icon;
+    return (
+        <button
+            type="button"
+            onClick={() => onSelect(item.id)}
+            style={{
+                touchAction: 'manipulation',
+                WebkitTapHighlightColor: 'transparent',
+                transition: 'transform 80ms ease-out, box-shadow 150ms ease-out',
+            }}
+            className={`h-full w-full py-2.5 px-1.5 sm:py-3 sm:px-2 rounded-2xl ${item.cardBg} border shadow-xs hover:shadow-md active:scale-[0.96] flex flex-col items-center justify-center text-center group cursor-pointer select-none focus:outline-none`}
+        >
+            {/* Layered Colorful Real SVG Icon Container */}
+            <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-white/95 dark:bg-gray-900/90 border border-white/80 dark:border-gray-700/70 flex items-center justify-center shadow-sm mb-1.5 group-hover:scale-105 transition-transform duration-150 shrink-0">
+                <IconComponent size={28} />
+            </div>
+
+            {/* Tool Name with uniform 2-line box */}
+            <div className="h-7 sm:h-8 flex items-center justify-center w-full px-0.5">
+                <span className={`${language === 'bn' ? 'font-totsomo' : 'font-sans'} text-[11px] sm:text-xs font-black text-slate-800 dark:text-slate-100 leading-[1.15] line-clamp-2 text-center break-words`}>
+                    {item.title}
+                </span>
+            </div>
+
+            {/* Subtitle */}
+            <span className={`${language === 'bn' ? 'font-totsomo' : 'font-sans'} text-[9.5px] sm:text-[10px] text-gray-500 dark:text-gray-400 font-semibold leading-tight block truncate w-full text-center mt-0.5`}>
+                {item.subtitle}
+            </span>
+        </button>
+    );
+});
 
 const getTimeAgo = (timestamp, lang) => {
     if (!timestamp) return '';
@@ -1148,9 +1198,10 @@ const AmarHisab = ({ onBack }) => {
         <button
             type="button"
             onClick={() => { triggerHaptics(); onClick && onClick(); }}
-            className="w-full py-3.5 sm:py-4 bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 hover:from-emerald-500 hover:to-teal-500 active:scale-98 text-white font-black rounded-2xl shadow-lg shadow-emerald-600/30 flex items-center justify-center space-x-2 transition-all cursor-pointer text-base font-siliguri tracking-wide"
+            style={{ touchAction: 'manipulation' }}
+            className="w-full py-3.5 sm:py-4 bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 hover:from-emerald-500 hover:to-teal-500 active:scale-[0.97] text-white font-black rounded-2xl shadow-lg shadow-emerald-600/30 flex items-center justify-center space-x-2 transition-transform duration-75 cursor-pointer text-base font-siliguri tracking-wide"
         >
-            <CalcIcon size={19} />
+            <CalcCheckActionIcon size={20} />
             <span>{label}</span>
         </button>
     );
@@ -1160,12 +1211,92 @@ const AmarHisab = ({ onBack }) => {
         <button
             type="button"
             onClick={onSave}
-            className="w-full py-3 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 active:scale-98 text-white font-bold rounded-2xl shadow-md shadow-purple-600/20 flex items-center justify-center space-x-2 transition-all cursor-pointer text-sm font-siliguri"
+            style={{ touchAction: 'manipulation' }}
+            className="w-full py-3 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 active:scale-[0.97] text-white font-bold rounded-2xl shadow-md shadow-purple-600/20 flex items-center justify-center space-x-2 transition-transform duration-75 cursor-pointer text-sm font-siliguri"
         >
-            <Bookmark size={16} />
+            <ReceiptActionIcon size={18} />
             <span>{t.saveReceipt}</span>
         </button>
     );
+
+    // Memoized Hub Tools List (10 Smart Calculators with Multi-Tone Colorful SVG Icons)
+    const hubTools = useMemo(() => [
+        {
+            id: 'general',
+            title: language === 'bn' ? 'সাধারণ ক্যালকুলেটর' : 'General Calculator',
+            subtitle: language === 'bn' ? 'দৈনন্দিন হিসাব' : 'Daily Math',
+            icon: StandardCalcIcon,
+            cardBg: 'bg-blue-50/90 dark:bg-blue-950/40 border-blue-200/90 dark:border-blue-800/70'
+        },
+        {
+            id: 'emi',
+            title: language === 'bn' ? 'ইএমআই লোন' : 'EMI Loan',
+            subtitle: language === 'bn' ? 'কিস্তির হিসাব' : 'Installment',
+            icon: EmiLoanIcon,
+            cardBg: 'bg-purple-50/90 dark:bg-purple-950/40 border-purple-200/90 dark:border-purple-800/70'
+        },
+        {
+            id: 'gst',
+            title: language === 'bn' ? 'জিএসটি / ভ্যাট' : 'GST / VAT',
+            subtitle: language === 'bn' ? 'ট্যাক্স হিসাব' : 'Tax & VAT',
+            icon: GstVatIcon,
+            cardBg: 'bg-cyan-50/90 dark:bg-cyan-950/40 border-cyan-200/90 dark:border-cyan-800/70'
+        },
+        {
+            id: 'rd',
+            title: language === 'bn' ? 'আরডি সঞ্চয়' : 'RD Savings',
+            subtitle: language === 'bn' ? 'চক্রবৃদ্ধি মুনাফা' : 'Recurring',
+            icon: RdSavingsIcon,
+            cardBg: 'bg-orange-50/90 dark:bg-orange-950/40 border-orange-200/90 dark:border-orange-800/70'
+        },
+        {
+            id: 'fd',
+            title: language === 'bn' ? 'এফডি রিটার্ন' : 'FD Return',
+            subtitle: language === 'bn' ? 'ফিক্সড ডিপোজিট' : 'Fixed Deposit',
+            icon: FdVaultIcon,
+            cardBg: 'bg-rose-50/90 dark:bg-rose-950/40 border-rose-200/90 dark:border-rose-800/70'
+        },
+        {
+            id: 'compare_loan',
+            title: language === 'bn' ? 'লোন তুলনা' : 'Loan Compare',
+            subtitle: language === 'bn' ? '২ লোনের তুলনা' : 'Side by Side',
+            icon: LoanCompareIcon,
+            cardBg: 'bg-sky-50/90 dark:bg-sky-950/40 border-sky-200/90 dark:border-sky-800/70'
+        },
+        {
+            id: 'interest_rate',
+            title: language === 'bn' ? 'সুদের হার' : 'Interest Rate',
+            subtitle: language === 'bn' ? 'মুনাফার শতকরা' : 'Rate % Finder',
+            icon: InterestRateIcon,
+            cardBg: 'bg-violet-50/90 dark:bg-violet-950/40 border-violet-200/90 dark:border-violet-800/70'
+        },
+        {
+            id: 'sip',
+            title: language === 'bn' ? 'এসআইপি সঞ্চয়' : 'SIP Savings',
+            subtitle: language === 'bn' ? 'ভবিষ্যৎ সঞ্চয়' : 'Mutual Fund',
+            icon: SipGrowthIcon,
+            cardBg: 'bg-emerald-50/90 dark:bg-emerald-950/40 border-emerald-200/90 dark:border-emerald-800/70'
+        },
+        {
+            id: 'currency',
+            title: language === 'bn' ? 'মুদ্রা রূপান্তর' : 'Currency Convert',
+            subtitle: language === 'bn' ? 'লাইভ এক্সচেঞ্জ' : 'Live Rates',
+            icon: CurrencyConvertIcon,
+            cardBg: 'bg-amber-50/90 dark:bg-amber-950/40 border-amber-200/90 dark:border-amber-800/70'
+        },
+        {
+            id: 'discount',
+            title: language === 'bn' ? 'ডিসকাউন্ট' : 'Discount',
+            subtitle: language === 'bn' ? 'শপিং ছাড়' : 'Sale & Save',
+            icon: DiscountTagIcon,
+            cardBg: 'bg-green-50/90 dark:bg-green-950/40 border-green-200/90 dark:border-green-800/70'
+        }
+    ], [language]);
+
+    const handleSelectTool = useCallback((toolId) => {
+        triggerHaptics();
+        setSelectedTool(toolId);
+    }, []);
 
     // Filtered Receipts for History Modal
     const filteredReceipts = useMemo(() => {
@@ -1199,17 +1330,20 @@ const AmarHisab = ({ onBack }) => {
                     <motion.div
                         key="hub"
                         initial={{ opacity: 0, y: 10 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -10 }}
-                        transition={{ duration: 0.18 }}
-                        className="w-full flex flex-col items-center justify-start overflow-y-auto no-scrollbar pb-4 px-1"
+                        animate={{ opacity: 1, y: 0, transitionEnd: { transform: 'none' } }}
+                        exit={{ opacity: 0, y: -8 }}
+                        transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                        style={{ overscrollBehavior: 'contain' }}
+                        className="w-full flex flex-col items-center justify-start overflow-y-auto overscroll-contain no-scrollbar pb-24 px-1"
                     >
                         {/* Topbar Action Bar (Clean Minimal AppBar Row) */}
                         <div className="flex items-center justify-between pt-2 pb-1 px-1 shrink-0 w-full">
                             {onBack ? (
                                 <button
+                                    type="button"
                                     onClick={() => { triggerHaptics(); onBack(); }}
-                                    className="p-1.5 -ml-1 text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-2xl transition-all active:scale-95 cursor-pointer flex items-center space-x-1.5 text-xs font-bold"
+                                    style={{ touchAction: 'manipulation' }}
+                                    className="p-1.5 -ml-1 text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-2xl transition-transform duration-75 active:scale-95 cursor-pointer flex items-center space-x-1.5 text-xs font-bold"
                                     title={language === 'bn' ? 'হোমে ফিরুন' : 'Back to Home'}
                                 >
                                     <ArrowLeft size={18} className="text-gray-700 dark:text-gray-200" />
@@ -1220,11 +1354,13 @@ const AmarHisab = ({ onBack }) => {
                             <div className="flex items-center space-x-1.5">
                                 {/* Saved Receipts List Button */}
                                 <button
+                                    type="button"
                                     onClick={() => { triggerHaptics(); setShowReceiptHistory(true); }}
-                                    className="p-1.5 px-2.5 bg-purple-50 hover:bg-purple-100 dark:bg-purple-950/50 text-purple-700 dark:text-purple-300 rounded-2xl border border-purple-200 dark:border-purple-800/80 shadow-xs transition-all active:scale-95 cursor-pointer flex items-center space-x-1.5 text-xs font-bold relative"
+                                    style={{ touchAction: 'manipulation' }}
+                                    className="p-1.5 px-2.5 bg-purple-50 hover:bg-purple-100 dark:bg-purple-950/50 text-purple-700 dark:text-purple-300 rounded-2xl border border-purple-200 dark:border-purple-800/80 shadow-xs transition-transform duration-75 active:scale-95 cursor-pointer flex items-center space-x-1.5 text-xs font-bold relative"
                                     title={language === 'bn' ? 'সংরক্ষিত রসিদ তালিকা' : 'Saved Receipts List'}
                                 >
-                                    <FileText size={15} />
+                                    <ReceiptActionIcon size={16} />
                                     <span className={`${language === 'bn' ? 'font-totsomo' : 'font-sans'}`}>{language === 'bn' ? 'রসিদ' : 'Receipts'}</span>
                                     {savedReceipts.length > 0 && (
                                         <span className="w-4 h-4 rounded-full bg-purple-600 text-white text-[9px] font-black flex items-center justify-center">
@@ -1235,9 +1371,10 @@ const AmarHisab = ({ onBack }) => {
                             </div>
                         </div>
 
-                        {/* Compact & Centered Hero Headline Section (Tightly paired with grid) */}
-                        <div className="flex flex-col items-center justify-center text-center mt-1 sm:mt-1.5 mb-2 sm:mb-2.5 px-2 shrink-0">
+                        {/* Compact & Centered Hero Headline Section (With Colorful Hub Badge) */}
+                        <div className="flex flex-col items-center justify-center text-center mt-1 sm:mt-1.5 mb-2.5 px-2 shrink-0">
                             <div className="inline-flex items-center space-x-2 mb-0.5">
+                                <HubBadgeIcon size={24} />
                                 <h1 className={`${language === 'bn' ? 'font-totsomo' : 'font-sans'} text-xl sm:text-2xl font-black text-gray-900 dark:text-white tracking-tight`}>
                                     {t.hubTitle}
                                 </h1>
@@ -1250,128 +1387,17 @@ const AmarHisab = ({ onBack }) => {
                             </p>
                         </div>
 
-                        {/* 10 Modern App-Icon Grid Cards (3-Column Layout Lifted Up Close to Headline) */}
-                        <div className="w-full pt-0.5 pb-2">
-                            <div className="grid grid-cols-3 gap-2 sm:gap-2.5 w-full">
-                                {[
-                                    {
-                                        id: 'general',
-                                        title: language === 'bn' ? 'সাধারণ ক্যালকুলেটর' : 'General Calculator',
-                                        subtitle: language === 'bn' ? 'দৈনন্দিন হিসাব' : 'Daily Math',
-                                        icon: CalcIcon,
-                                        gradient: 'from-blue-600 via-indigo-600 to-cyan-500',
-                                        shadow: 'shadow-blue-500/30',
-                                        cardBg: 'bg-blue-50/90 dark:bg-blue-950/40 border-blue-200/90 dark:border-blue-800/70 shadow-blue-500/5'
-                                    },
-                                    {
-                                        id: 'emi',
-                                        title: language === 'bn' ? 'ইএমআই লোন' : 'EMI Loan',
-                                        subtitle: language === 'bn' ? 'কিস্তির হিসাব' : 'Installment',
-                                        icon: Landmark,
-                                        gradient: 'from-violet-600 via-purple-600 to-indigo-600',
-                                        shadow: 'shadow-purple-500/30',
-                                        cardBg: 'bg-purple-50/90 dark:bg-purple-950/40 border-purple-200/90 dark:border-purple-800/70 shadow-purple-500/5'
-                                    },
-                                    {
-                                        id: 'gst',
-                                        title: language === 'bn' ? 'জিএসটি / ভ্যাট' : 'GST / VAT',
-                                        subtitle: language === 'bn' ? 'ট্যাক্স হিসাব' : 'Tax & VAT',
-                                        icon: Receipt,
-                                        gradient: 'from-cyan-500 via-teal-500 to-blue-600',
-                                        shadow: 'shadow-cyan-500/30',
-                                        cardBg: 'bg-cyan-50/90 dark:bg-cyan-950/40 border-cyan-200/90 dark:border-cyan-800/70 shadow-cyan-500/5'
-                                    },
-                                    {
-                                        id: 'rd',
-                                        title: language === 'bn' ? 'আরডি সঞ্চয়' : 'RD Savings',
-                                        subtitle: language === 'bn' ? 'চক্রবৃদ্ধি মুনাফা' : 'Recurring',
-                                        icon: PiggyBank,
-                                        gradient: 'from-orange-500 via-amber-500 to-yellow-500',
-                                        shadow: 'shadow-orange-500/30',
-                                        cardBg: 'bg-orange-50/90 dark:bg-orange-950/40 border-orange-200/90 dark:border-orange-800/70 shadow-orange-500/5'
-                                    },
-                                    {
-                                        id: 'fd',
-                                        title: language === 'bn' ? 'এফডি রিটার্ন' : 'FD Return',
-                                        subtitle: language === 'bn' ? 'ফিক্সড ডিপোজিট' : 'Fixed Deposit',
-                                        icon: Wallet,
-                                        gradient: 'from-pink-500 via-rose-500 to-fuchsia-600',
-                                        shadow: 'shadow-pink-500/30',
-                                        cardBg: 'bg-rose-50/90 dark:bg-rose-950/40 border-rose-200/90 dark:border-rose-800/70 shadow-rose-500/5'
-                                    },
-                                    {
-                                        id: 'compare_loan',
-                                        title: language === 'bn' ? 'লোন তুলনা' : 'Loan Compare',
-                                        subtitle: language === 'bn' ? '২ লোনের তুলনা' : 'Side by Side',
-                                        icon: Scale,
-                                        gradient: 'from-sky-500 via-blue-600 to-indigo-600',
-                                        shadow: 'shadow-sky-500/30',
-                                        cardBg: 'bg-sky-50/90 dark:bg-sky-950/40 border-sky-200/90 dark:border-sky-800/70 shadow-sky-500/5'
-                                    },
-                                    {
-                                        id: 'interest_rate',
-                                        title: language === 'bn' ? 'সুদের হার' : 'Interest Rate',
-                                        subtitle: language === 'bn' ? 'মুনাফার শতকরা' : 'Rate % Finder',
-                                        icon: LineChart,
-                                        gradient: 'from-indigo-600 via-violet-600 to-purple-700',
-                                        shadow: 'shadow-violet-500/30',
-                                        cardBg: 'bg-violet-50/90 dark:bg-violet-950/40 border-violet-200/90 dark:border-violet-800/70 shadow-violet-500/5'
-                                    },
-                                    {
-                                        id: 'sip',
-                                        title: language === 'bn' ? 'এসআইপি সঞ্চয়' : 'SIP Savings',
-                                        subtitle: language === 'bn' ? 'ভবিষ্যৎ সঞ্চয়' : 'Mutual Fund',
-                                        icon: TrendingUp,
-                                        gradient: 'from-emerald-500 via-teal-600 to-green-600',
-                                        shadow: 'shadow-emerald-500/30',
-                                        cardBg: 'bg-emerald-50/90 dark:bg-emerald-950/40 border-emerald-200/90 dark:border-emerald-800/70 shadow-emerald-500/5'
-                                    },
-                                    {
-                                        id: 'currency',
-                                        title: language === 'bn' ? 'মুদ্রা রূপান্তর' : 'Currency Convert',
-                                        subtitle: language === 'bn' ? 'লাইভ এক্সচেঞ্জ' : 'Live Rates',
-                                        icon: Globe,
-                                        gradient: 'from-amber-500 via-yellow-500 to-orange-500',
-                                        shadow: 'shadow-amber-500/30',
-                                        cardBg: 'bg-amber-50/90 dark:bg-amber-950/40 border-amber-200/90 dark:border-amber-800/70 shadow-amber-500/5'
-                                    },
-                                    {
-                                        id: 'discount',
-                                        title: language === 'bn' ? 'ডিসকাউন্ট' : 'Discount',
-                                        subtitle: language === 'bn' ? 'শপিং ছাড়' : 'Sale & Save',
-                                        icon: Tags,
-                                        gradient: 'from-lime-500 via-emerald-500 to-teal-500',
-                                        shadow: 'shadow-lime-500/30',
-                                        cardBg: 'bg-green-50/90 dark:bg-green-950/40 border-green-200/90 dark:border-green-800/70 shadow-green-500/5'
-                                    }
-                                ].map((item) => {
-                                    const IconComponent = item.icon;
-                                    return (
-                                        <motion.div
-                                            key={item.id}
-                                            whileTap={{ scale: 0.94, y: 2 }}
-                                            onClick={() => { triggerHaptics(); setSelectedTool(item.id); }}
-                                            className={`py-2 px-1.5 sm:py-2.5 sm:px-2 rounded-2xl ${item.cardBg} border shadow-[0_4px_12px_rgba(0,0,0,0.06)] hover:shadow-[0_8px_20px_rgba(0,0,0,0.09)] active:shadow-xs transition-all duration-200 flex flex-col items-center justify-center text-center group cursor-pointer select-none`}
-                                        >
-                                            {/* Colorful Circular Icon Badge with 3D soft glow */}
-                                            <div className={`w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-gradient-to-br ${item.gradient} text-white flex items-center justify-center shadow-md ${item.shadow} mb-1.5 group-hover:scale-108 transition-transform duration-200 shrink-0`}>
-                                                <IconComponent size={20} className="text-white drop-shadow-xs" />
-                                            </div>
-
-                                            {/* Tool Name with 2-line wrap and scaling to prevent text clipping */}
-                                            <div className="h-7 sm:h-8 flex items-center justify-center w-full px-0.5">
-                                                <span className={`${language === 'bn' ? 'font-totsomo' : 'font-sans'} text-[11px] sm:text-xs font-black text-slate-800 dark:text-slate-100 leading-[1.15] line-clamp-2 text-center break-words`}>
-                                                    {item.title}
-                                                </span>
-                                            </div>
-
-                                            {/* Subtitle / Category text */}
-                                            <span className={`${language === 'bn' ? 'font-totsomo' : 'font-sans'} text-[9.5px] sm:text-[10px] text-gray-500 dark:text-gray-400 font-semibold leading-tight block truncate w-full text-center mt-0.5`}>
-                                                {item.subtitle}
-                                            </span>
-                                        </motion.div>
-                                    );
-                                })}
+                        {/* 10 Modern App-Icon Grid Cards (Memoized Uniform 3-Column Grid) */}
+                        <div className="w-full pt-0.5 pb-4">
+                            <div className="grid grid-cols-3 gap-2 sm:gap-2.5 w-full auto-rows-fr">
+                                {hubTools.map((item) => (
+                                    <HubToolCard
+                                        key={item.id}
+                                        item={item}
+                                        language={language}
+                                        onSelect={handleSelectTool}
+                                    />
+                                ))}
                             </div>
                         </div>
                     </motion.div>
@@ -1389,7 +1415,7 @@ const AmarHisab = ({ onBack }) => {
                     >
                         {renderSubPageHeader(
                             language === 'bn' ? 'ইএমআই লোন ক্যালকুলেটর' : 'EMI Loan Calculator',
-                            <Landmark size={18} className="text-purple-600 dark:text-purple-400" />,
+                            <EmiLoanIcon size={22} />,
                             handleClearEmi,
                             'emi'
                         )}
@@ -1569,7 +1595,7 @@ const AmarHisab = ({ onBack }) => {
                     >
                         {renderSubPageHeader(
                             t.gst,
-                            <Receipt size={18} className="text-sky-500" />,
+                            <GstVatIcon size={22} />,
                             handleClearVat,
                             'gst'
                         )}
@@ -1719,7 +1745,7 @@ const AmarHisab = ({ onBack }) => {
                     >
                         {renderSubPageHeader(
                             t.rd,
-                            <PiggyBank size={18} className="text-amber-500" />,
+                            <RdSavingsIcon size={22} />,
                             handleClearRd,
                             'rd'
                         )}
@@ -1844,7 +1870,7 @@ const AmarHisab = ({ onBack }) => {
                     >
                         {renderSubPageHeader(
                             t.fd,
-                            <Wallet size={18} className="text-pink-500" />,
+                            <FdVaultIcon size={22} />,
                             handleClearFd,
                             'fd'
                         )}
@@ -1969,7 +1995,7 @@ const AmarHisab = ({ onBack }) => {
                     >
                         {renderSubPageHeader(
                             t.compareLoan,
-                            <Scale size={18} className="text-blue-500" />,
+                            <LoanCompareIcon size={22} />,
                             handleClearCompare,
                             'compare_loan'
                         )}
@@ -2121,7 +2147,7 @@ const AmarHisab = ({ onBack }) => {
                     >
                         {renderSubPageHeader(
                             t.interestRate,
-                            <LineChart size={18} className="text-purple-500" />,
+                            <InterestRateIcon size={22} />,
                             handleClearInterestRate,
                             'interest_rate'
                         )}
@@ -2262,7 +2288,7 @@ const AmarHisab = ({ onBack }) => {
                     >
                         {renderSubPageHeader(
                             t.sip,
-                            <TrendingUp size={18} className="text-emerald-500" />,
+                            <SipGrowthIcon size={22} />,
                             handleClearSip,
                             'sip'
                         )}
@@ -2387,7 +2413,7 @@ const AmarHisab = ({ onBack }) => {
                     >
                         {renderSubPageHeader(
                             language === 'bn' ? 'মুদ্রা রূপান্তর (Currency Converter)' : 'Currency Converter',
-                            <Globe size={18} className="text-fuchsia-500" />,
+                            <CurrencyConvertIcon size={22} />,
                             null,
                             'currency'
                         )}
@@ -2510,7 +2536,7 @@ const AmarHisab = ({ onBack }) => {
                     >
                         {renderSubPageHeader(
                             t.discount,
-                            <Tags size={18} className="text-teal-500" />,
+                            <DiscountTagIcon size={22} />,
                             handleClearDiscount,
                             'discount'
                         )}
@@ -2622,17 +2648,19 @@ const AmarHisab = ({ onBack }) => {
                     <motion.div
                         key="general"
                         initial={{ opacity: 0, scale: 0.98 }}
-                        animate={{ opacity: 1, scale: 1 }}
+                        animate={{ opacity: 1, scale: 1, transitionEnd: { transform: 'none' } }}
                         exit={{ opacity: 0, scale: 0.98 }}
-                        transition={{ duration: 0.15 }}
+                        transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
                         className="w-full flex-1 flex flex-col justify-between pb-0 pt-0 px-1"
                     >
                         {renderSubPageHeader(
                             t.general,
-                            <CalcIcon size={18} className="text-blue-500" />,
+                            <StandardCalcIcon size={22} />,
                             <button
+                                type="button"
                                 onClick={() => { triggerHaptics(); setShowHistory(true); }}
-                                className="p-1.5 px-2.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl transition-all cursor-pointer flex items-center space-x-1 text-xs font-bold"
+                                style={{ touchAction: 'manipulation' }}
+                                className="p-1.5 px-2.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl transition-transform duration-75 active:scale-95 cursor-pointer flex items-center space-x-1 text-xs font-bold"
                             >
                                 <History size={15} className="text-emerald-500" />
                                 <span>{language === 'bn' ? 'হিস্ট্রি' : 'History'}</span>
@@ -2669,16 +2697,20 @@ const AmarHisab = ({ onBack }) => {
                         <div className="w-full flex flex-col space-y-2 sm:space-y-2.5 shrink-0">
                             <div className="grid grid-cols-2 gap-2 sm:gap-2.5 w-full">
                                 <button
+                                    type="button"
                                     onClick={() => { triggerHaptics(); setShowHistory(true); }}
-                                    className="h-14 sm:h-16.5 md:h-18 rounded-2xl bg-[#1e293b] hover:bg-[#334155] text-slate-100 border border-slate-700/80 text-sm sm:text-base font-bold transition-all active:scale-95 shadow-xs cursor-pointer flex items-center justify-center space-x-2"
+                                    style={{ touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent' }}
+                                    className="h-14 sm:h-16.5 md:h-18 rounded-2xl bg-[#1e293b] hover:bg-[#334155] text-slate-100 border border-slate-700/80 text-sm sm:text-base font-bold transition-transform duration-75 active:scale-[0.95] shadow-xs cursor-pointer flex items-center justify-center space-x-2"
                                 >
                                     <History size={19} className="text-emerald-400" />
                                     <span>{language === 'bn' ? 'হিসাব হিস্ট্রি' : 'History'}</span>
                                 </button>
 
                                 <button
-                                    onClick={() => { triggerHaptics(); clear(); }}
-                                    className="h-14 sm:h-16.5 md:h-18 rounded-2xl bg-rose-950/40 hover:bg-rose-900/60 text-rose-500 border border-rose-800/80 text-2xl sm:text-3xl font-black transition-all active:scale-95 shadow-xs cursor-pointer flex items-center justify-center"
+                                    type="button"
+                                    onPointerDown={(e) => { e.preventDefault(); triggerHaptics(); clear(); }}
+                                    style={{ touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent' }}
+                                    className="h-14 sm:h-16.5 md:h-18 rounded-2xl bg-rose-950/40 hover:bg-rose-900/60 text-rose-500 border border-rose-800/80 text-2xl sm:text-3xl font-black transition-transform duration-75 active:scale-[0.95] shadow-xs cursor-pointer flex items-center justify-center"
                                     title="মুছে ফেলুন (C)"
                                 >
                                     <span>C</span>
@@ -2686,67 +2718,67 @@ const AmarHisab = ({ onBack }) => {
                             </div>
 
                             <div className="grid grid-cols-4 gap-2 sm:gap-2.5 w-full">
-                                <motion.button whileTap={tapConfig} onClick={() => { triggerHaptics(); backspace(); }} className="w-full h-14 sm:h-16.5 md:h-18 rounded-2xl flex items-center justify-center text-rose-400 font-bold text-base sm:text-lg transition-all bg-[#334155] hover:bg-[#475569] shadow-xs border border-slate-600/50 cursor-pointer">
+                                <button type="button" onPointerDown={(e) => { e.preventDefault(); triggerHaptics(); backspace(); }} style={{ touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent' }} className="w-full h-14 sm:h-16.5 md:h-18 rounded-2xl flex items-center justify-center text-rose-400 font-bold text-base sm:text-lg transition-transform duration-75 active:scale-[0.94] bg-[#334155] hover:bg-[#475569] shadow-xs border border-slate-600/50 cursor-pointer">
                                     DEL
-                                </motion.button>
-                                <motion.button whileTap={tapConfig} onClick={() => { triggerHaptics(); handlePercent(); }} className="w-full h-14 sm:h-16.5 md:h-18 rounded-2xl flex items-center justify-center text-slate-100 font-bold text-xl sm:text-2xl transition-all bg-[#334155] hover:bg-[#475569] shadow-xs border border-slate-600/50 cursor-pointer">
+                                </button>
+                                <button type="button" onPointerDown={(e) => { e.preventDefault(); triggerHaptics(); handlePercent(); }} style={{ touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent' }} className="w-full h-14 sm:h-16.5 md:h-18 rounded-2xl flex items-center justify-center text-slate-100 font-bold text-xl sm:text-2xl transition-transform duration-75 active:scale-[0.94] bg-[#334155] hover:bg-[#475569] shadow-xs border border-slate-600/50 cursor-pointer">
                                     %
-                                </motion.button>
-                                <motion.button whileTap={tapConfig} onClick={handleToggleSign} className="w-full h-14 sm:h-16.5 md:h-18 rounded-2xl flex items-center justify-center text-slate-100 font-bold text-lg sm:text-xl transition-all bg-[#334155] hover:bg-[#475569] shadow-xs border border-slate-600/50 cursor-pointer">
+                                </button>
+                                <button type="button" onPointerDown={(e) => { e.preventDefault(); handleToggleSign(); }} style={{ touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent' }} className="w-full h-14 sm:h-16.5 md:h-18 rounded-2xl flex items-center justify-center text-slate-100 font-bold text-lg sm:text-xl transition-transform duration-75 active:scale-[0.94] bg-[#334155] hover:bg-[#475569] shadow-xs border border-slate-600/50 cursor-pointer">
                                     +/-
-                                </motion.button>
-                                <motion.button whileTap={tapConfig} onClick={() => { triggerHaptics(); handleOperator('/'); }} className="w-full h-14 sm:h-16.5 md:h-18 rounded-2xl flex items-center justify-center text-white font-black text-2xl sm:text-3xl transition-all bg-blue-600 hover:bg-blue-500 shadow-md shadow-blue-600/30 cursor-pointer">
+                                </button>
+                                <button type="button" onPointerDown={(e) => { e.preventDefault(); triggerHaptics(); handleOperator('/'); }} style={{ touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent' }} className="w-full h-14 sm:h-16.5 md:h-18 rounded-2xl flex items-center justify-center text-white font-black text-2xl sm:text-3xl transition-transform duration-75 active:scale-[0.94] bg-blue-600 hover:bg-blue-500 shadow-md shadow-blue-600/30 cursor-pointer">
                                     ÷
-                                </motion.button>
+                                </button>
 
-                                <motion.button whileTap={tapConfig} onClick={() => { triggerHaptics(); handleNumber(7); }} className="w-full h-14 sm:h-16.5 md:h-18 rounded-2xl flex items-center justify-center text-white font-bold text-2xl sm:text-3xl transition-all bg-[#1e293b] hover:bg-[#2d3d56] shadow-xs border border-slate-700/60 cursor-pointer">
+                                <button type="button" onPointerDown={(e) => { e.preventDefault(); triggerHaptics(); handleNumber(7); }} style={{ touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent' }} className="w-full h-14 sm:h-16.5 md:h-18 rounded-2xl flex items-center justify-center text-white font-bold text-2xl sm:text-3xl transition-transform duration-75 active:scale-[0.94] bg-[#1e293b] hover:bg-[#2d3d56] shadow-xs border border-slate-700/60 cursor-pointer">
                                     7
-                                </motion.button>
-                                <motion.button whileTap={tapConfig} onClick={() => { triggerHaptics(); handleNumber(8); }} className="w-full h-14 sm:h-16.5 md:h-18 rounded-2xl flex items-center justify-center text-white font-bold text-2xl sm:text-3xl transition-all bg-[#1e293b] hover:bg-[#2d3d56] shadow-xs border border-slate-700/60 cursor-pointer">
+                                </button>
+                                <button type="button" onPointerDown={(e) => { e.preventDefault(); triggerHaptics(); handleNumber(8); }} style={{ touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent' }} className="w-full h-14 sm:h-16.5 md:h-18 rounded-2xl flex items-center justify-center text-white font-bold text-2xl sm:text-3xl transition-transform duration-75 active:scale-[0.94] bg-[#1e293b] hover:bg-[#2d3d56] shadow-xs border border-slate-700/60 cursor-pointer">
                                     8
-                                </motion.button>
-                                <motion.button whileTap={tapConfig} onClick={() => { triggerHaptics(); handleNumber(9); }} className="w-full h-14 sm:h-16.5 md:h-18 rounded-2xl flex items-center justify-center text-white font-bold text-2xl sm:text-3xl transition-all bg-[#1e293b] hover:bg-[#2d3d56] shadow-xs border border-slate-700/60 cursor-pointer">
+                                </button>
+                                <button type="button" onPointerDown={(e) => { e.preventDefault(); triggerHaptics(); handleNumber(9); }} style={{ touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent' }} className="w-full h-14 sm:h-16.5 md:h-18 rounded-2xl flex items-center justify-center text-white font-bold text-2xl sm:text-3xl transition-transform duration-75 active:scale-[0.94] bg-[#1e293b] hover:bg-[#2d3d56] shadow-xs border border-slate-700/60 cursor-pointer">
                                     9
-                                </motion.button>
-                                <motion.button whileTap={tapConfig} onClick={() => { triggerHaptics(); handleOperator('*'); }} className="w-full h-14 sm:h-16.5 md:h-18 rounded-2xl flex items-center justify-center text-white font-black text-2xl sm:text-3xl transition-all bg-blue-600 hover:bg-blue-500 shadow-md shadow-blue-600/30 cursor-pointer">
+                                </button>
+                                <button type="button" onPointerDown={(e) => { e.preventDefault(); triggerHaptics(); handleOperator('*'); }} style={{ touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent' }} className="w-full h-14 sm:h-16.5 md:h-18 rounded-2xl flex items-center justify-center text-white font-black text-2xl sm:text-3xl transition-transform duration-75 active:scale-[0.94] bg-blue-600 hover:bg-blue-500 shadow-md shadow-blue-600/30 cursor-pointer">
                                     ×
-                                </motion.button>
+                                </button>
 
-                                <motion.button whileTap={tapConfig} onClick={() => { triggerHaptics(); handleNumber(4); }} className="w-full h-14 sm:h-16.5 md:h-18 rounded-2xl flex items-center justify-center text-white font-bold text-2xl sm:text-3xl transition-all bg-[#1e293b] hover:bg-[#2d3d56] shadow-xs border border-slate-700/60 cursor-pointer">
+                                <button type="button" onPointerDown={(e) => { e.preventDefault(); triggerHaptics(); handleNumber(4); }} style={{ touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent' }} className="w-full h-14 sm:h-16.5 md:h-18 rounded-2xl flex items-center justify-center text-white font-bold text-2xl sm:text-3xl transition-transform duration-75 active:scale-[0.94] bg-[#1e293b] hover:bg-[#2d3d56] shadow-xs border border-slate-700/60 cursor-pointer">
                                     4
-                                </motion.button>
-                                <motion.button whileTap={tapConfig} onClick={() => { triggerHaptics(); handleNumber(5); }} className="w-full h-14 sm:h-16.5 md:h-18 rounded-2xl flex items-center justify-center text-white font-bold text-2xl sm:text-3xl transition-all bg-[#1e293b] hover:bg-[#2d3d56] shadow-xs border border-slate-700/60 cursor-pointer">
+                                </button>
+                                <button type="button" onPointerDown={(e) => { e.preventDefault(); triggerHaptics(); handleNumber(5); }} style={{ touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent' }} className="w-full h-14 sm:h-16.5 md:h-18 rounded-2xl flex items-center justify-center text-white font-bold text-2xl sm:text-3xl transition-transform duration-75 active:scale-[0.94] bg-[#1e293b] hover:bg-[#2d3d56] shadow-xs border border-slate-700/60 cursor-pointer">
                                     5
-                                </motion.button>
-                                <motion.button whileTap={tapConfig} onClick={() => { triggerHaptics(); handleNumber(6); }} className="w-full h-14 sm:h-16.5 md:h-18 rounded-2xl flex items-center justify-center text-white font-bold text-2xl sm:text-3xl transition-all bg-[#1e293b] hover:bg-[#2d3d56] shadow-xs border border-slate-700/60 cursor-pointer">
+                                </button>
+                                <button type="button" onPointerDown={(e) => { e.preventDefault(); triggerHaptics(); handleNumber(6); }} style={{ touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent' }} className="w-full h-14 sm:h-16.5 md:h-18 rounded-2xl flex items-center justify-center text-white font-bold text-2xl sm:text-3xl transition-transform duration-75 active:scale-[0.94] bg-[#1e293b] hover:bg-[#2d3d56] shadow-xs border border-slate-700/60 cursor-pointer">
                                     6
-                                </motion.button>
-                                <motion.button whileTap={tapConfig} onClick={() => { triggerHaptics(); handleOperator('-'); }} className="w-full h-14 sm:h-16.5 md:h-18 rounded-2xl flex items-center justify-center text-white font-black text-2xl sm:text-3xl transition-all bg-blue-600 hover:bg-blue-500 shadow-md shadow-blue-600/30 cursor-pointer">
+                                </button>
+                                <button type="button" onPointerDown={(e) => { e.preventDefault(); triggerHaptics(); handleOperator('-'); }} style={{ touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent' }} className="w-full h-14 sm:h-16.5 md:h-18 rounded-2xl flex items-center justify-center text-white font-black text-2xl sm:text-3xl transition-transform duration-75 active:scale-[0.94] bg-blue-600 hover:bg-blue-500 shadow-md shadow-blue-600/30 cursor-pointer">
                                     -
-                                </motion.button>
+                                </button>
 
-                                <motion.button whileTap={tapConfig} onClick={() => { triggerHaptics(); handleNumber(1); }} className="w-full h-14 sm:h-16.5 md:h-18 rounded-2xl flex items-center justify-center text-white font-bold text-2xl sm:text-3xl transition-all bg-[#1e293b] hover:bg-[#2d3d56] shadow-xs border border-slate-700/60 cursor-pointer">
+                                <button type="button" onPointerDown={(e) => { e.preventDefault(); triggerHaptics(); handleNumber(1); }} style={{ touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent' }} className="w-full h-14 sm:h-16.5 md:h-18 rounded-2xl flex items-center justify-center text-white font-bold text-2xl sm:text-3xl transition-transform duration-75 active:scale-[0.94] bg-[#1e293b] hover:bg-[#2d3d56] shadow-xs border border-slate-700/60 cursor-pointer">
                                     1
-                                </motion.button>
-                                <motion.button whileTap={tapConfig} onClick={() => { triggerHaptics(); handleNumber(2); }} className="w-full h-14 sm:h-16.5 md:h-18 rounded-2xl flex items-center justify-center text-white font-bold text-2xl sm:text-3xl transition-all bg-[#1e293b] hover:bg-[#2d3d56] shadow-xs border border-slate-700/60 cursor-pointer">
+                                </button>
+                                <button type="button" onPointerDown={(e) => { e.preventDefault(); triggerHaptics(); handleNumber(2); }} style={{ touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent' }} className="w-full h-14 sm:h-16.5 md:h-18 rounded-2xl flex items-center justify-center text-white font-bold text-2xl sm:text-3xl transition-transform duration-75 active:scale-[0.94] bg-[#1e293b] hover:bg-[#2d3d56] shadow-xs border border-slate-700/60 cursor-pointer">
                                     2
-                                </motion.button>
-                                <motion.button whileTap={tapConfig} onClick={() => { triggerHaptics(); handleNumber(3); }} className="w-full h-14 sm:h-16.5 md:h-18 rounded-2xl flex items-center justify-center text-white font-bold text-2xl sm:text-3xl transition-all bg-[#1e293b] hover:bg-[#2d3d56] shadow-xs border border-slate-700/60 cursor-pointer">
+                                </button>
+                                <button type="button" onPointerDown={(e) => { e.preventDefault(); triggerHaptics(); handleNumber(3); }} style={{ touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent' }} className="w-full h-14 sm:h-16.5 md:h-18 rounded-2xl flex items-center justify-center text-white font-bold text-2xl sm:text-3xl transition-transform duration-75 active:scale-[0.94] bg-[#1e293b] hover:bg-[#2d3d56] shadow-xs border border-slate-700/60 cursor-pointer">
                                     3
-                                </motion.button>
-                                <motion.button whileTap={tapConfig} onClick={() => { triggerHaptics(); handleOperator('+'); }} className="w-full h-14 sm:h-16.5 md:h-18 rounded-2xl flex items-center justify-center text-white font-black text-2xl sm:text-3xl transition-all bg-blue-600 hover:bg-blue-500 shadow-md shadow-blue-600/30 cursor-pointer">
+                                </button>
+                                <button type="button" onPointerDown={(e) => { e.preventDefault(); triggerHaptics(); handleOperator('+'); }} style={{ touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent' }} className="w-full h-14 sm:h-16.5 md:h-18 rounded-2xl flex items-center justify-center text-white font-black text-2xl sm:text-3xl transition-transform duration-75 active:scale-[0.94] bg-blue-600 hover:bg-blue-500 shadow-md shadow-blue-600/30 cursor-pointer">
                                     +
-                                </motion.button>
+                                </button>
 
-                                <motion.button whileTap={tapConfig} onClick={() => { triggerHaptics(); handleNumber(0); }} className="w-full h-14 sm:h-16.5 md:h-18 rounded-2xl flex items-center justify-center text-white font-bold text-2xl sm:text-3xl transition-all bg-[#1e293b] hover:bg-[#2d3d56] shadow-xs border border-slate-700/60 cursor-pointer">
+                                <button type="button" onPointerDown={(e) => { e.preventDefault(); triggerHaptics(); handleNumber(0); }} style={{ touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent' }} className="w-full h-14 sm:h-16.5 md:h-18 rounded-2xl flex items-center justify-center text-white font-bold text-2xl sm:text-3xl transition-transform duration-75 active:scale-[0.94] bg-[#1e293b] hover:bg-[#2d3d56] shadow-xs border border-slate-700/60 cursor-pointer">
                                     0
-                                </motion.button>
-                                <motion.button whileTap={tapConfig} onClick={() => { triggerHaptics(); handleNumber('.'); }} className="w-full h-14 sm:h-16.5 md:h-18 rounded-2xl flex items-center justify-center text-white font-bold text-2xl sm:text-3xl transition-all bg-[#1e293b] hover:bg-[#2d3d56] shadow-xs border border-slate-700/60 cursor-pointer">
+                                </button>
+                                <button type="button" onPointerDown={(e) => { e.preventDefault(); triggerHaptics(); handleNumber('.'); }} style={{ touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent' }} className="w-full h-14 sm:h-16.5 md:h-18 rounded-2xl flex items-center justify-center text-white font-bold text-2xl sm:text-3xl transition-transform duration-75 active:scale-[0.94] bg-[#1e293b] hover:bg-[#2d3d56] shadow-xs border border-slate-700/60 cursor-pointer">
                                     .
-                                </motion.button>
-                                <motion.button whileTap={tapConfig} onClick={() => { triggerHaptics(); calculate(); }} className="w-full h-14 sm:h-16.5 md:h-18 col-span-2 rounded-2xl flex items-center justify-center text-white font-black text-3xl sm:text-4xl transition-all bg-emerald-600 hover:bg-emerald-500 shadow-lg shadow-emerald-600/35 cursor-pointer">
+                                </button>
+                                <button type="button" onPointerDown={(e) => { e.preventDefault(); triggerHaptics(); calculate(); }} style={{ touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent' }} className="w-full h-14 sm:h-16.5 md:h-18 col-span-2 rounded-2xl flex items-center justify-center text-white font-black text-3xl sm:text-4xl transition-transform duration-75 active:scale-[0.94] bg-emerald-600 hover:bg-emerald-500 shadow-lg shadow-emerald-600/35 cursor-pointer">
                                     =
-                                </motion.button>
+                                </button>
                             </div>
                         </div>
                     </motion.div>
@@ -2754,22 +2786,27 @@ const AmarHisab = ({ onBack }) => {
             </AnimatePresence>
 
             {/* ============================================================ */}
-            {/* SAVE RECEIPT MODAL                                           */}
+            {/* SAVE RECEIPT MODAL (React Portal -> document.body)           */}
             {/* ============================================================ */}
-            <AnimatePresence>
-                {receiptModalOpen && pendingReceipt && (
-                    <motion.div
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        exit={{ opacity: 0 }}
-                        className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 flex items-center justify-center p-4 font-siliguri"
-                    >
+            {typeof document !== 'undefined' && createPortal(
+                <AnimatePresence>
+                    {receiptModalOpen && pendingReceipt && (
                         <motion.div
-                            initial={{ scale: 0.92, y: 20 }}
-                            animate={{ scale: 1, y: 0 }}
-                            exit={{ scale: 0.92, y: 20 }}
-                            className="w-full max-w-sm bg-white dark:bg-gray-900 rounded-3xl p-5 shadow-2xl border border-gray-200 dark:border-gray-800 space-y-4"
+                            initial={{ opacity: 0 }}
+                            animate={{ opacity: 1 }}
+                            exit={{ opacity: 0 }}
+                            transition={{ duration: 0.2 }}
+                            onClick={() => setReceiptModalOpen(false)}
+                            className="fixed inset-0 w-screen h-screen h-[100dvh] bg-black/60 backdrop-blur-xs z-[9999] flex items-center justify-center p-4 font-siliguri"
                         >
+                            <motion.div
+                                initial={{ scale: 0.92, y: 16, opacity: 0 }}
+                                animate={{ scale: 1, y: 0, opacity: 1 }}
+                                exit={{ scale: 0.92, y: 12, opacity: 0 }}
+                                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                                onClick={(e) => e.stopPropagation()}
+                                className="w-full max-w-sm bg-white dark:bg-gray-900 rounded-3xl p-5 shadow-2xl border border-gray-200 dark:border-gray-800 space-y-4"
+                            >
                             <div className="flex items-center justify-between pb-2 border-b border-gray-100 dark:border-gray-800">
                                 <div className="flex items-center space-x-2">
                                     <div className="w-8 h-8 rounded-xl bg-purple-100 dark:bg-purple-950/60 text-purple-600 flex items-center justify-center">
@@ -2832,23 +2869,26 @@ const AmarHisab = ({ onBack }) => {
                                     <span>{language === 'bn' ? 'সংরক্ষণ করুন' : 'Save'}</span>
                                 </button>
                             </div>
+                            </motion.div>
                         </motion.div>
-                    </motion.div>
-                )}
-            </AnimatePresence>
+                    )}
+                </AnimatePresence>,
+                document.body
+            )}
 
             {/* ============================================================ */}
-            {/* FULL-SCREEN SAVED RECEIPTS LIST MODAL                        */}
+            {/* FULL-SCREEN SAVED RECEIPTS LIST MODAL (React Portal)         */}
             {/* ============================================================ */}
-            <AnimatePresence>
-                {showReceiptHistory && (
-                    <motion.div
-                        initial={{ opacity: 0, x: 30 }}
-                        animate={{ opacity: 1, x: 0 }}
-                        exit={{ opacity: 0, x: 30 }}
-                        transition={{ duration: 0.2 }}
-                        className="fixed inset-0 bg-slate-50 dark:bg-gray-950 z-50 flex flex-col font-siliguri"
-                    >
+            {typeof document !== 'undefined' && createPortal(
+                <AnimatePresence>
+                    {showReceiptHistory && (
+                        <motion.div
+                            initial={{ opacity: 0, x: 24 }}
+                            animate={{ opacity: 1, x: 0 }}
+                            exit={{ opacity: 0, x: 24 }}
+                            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                            className="fixed inset-0 w-screen h-screen h-[100dvh] bg-slate-50 dark:bg-gray-950 z-[9999] flex flex-col font-siliguri"
+                        >
                         {/* Topbar Header */}
                         <div className="flex items-center justify-between px-3.5 py-3 bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800 shadow-xs safe-top">
                             <div className="flex items-center space-x-2">
@@ -3040,20 +3080,23 @@ const AmarHisab = ({ onBack }) => {
                                 })
                             )}
                         </div>
-                    </motion.div>
-                )}
-            </AnimatePresence>
+                        </motion.div>
+                    )}
+                </AnimatePresence>,
+                document.body
+            )}
 
-            {/* Full-Screen General Calculation History Modal */}
-            <AnimatePresence>
-                {showHistory && (
-                    <motion.div
-                        initial={{ opacity: 0, x: 30 }}
-                        animate={{ opacity: 1, x: 0 }}
-                        exit={{ opacity: 0, x: 30 }}
-                        transition={{ duration: 0.2 }}
-                        className="fixed inset-0 bg-slate-50 dark:bg-gray-950 z-50 flex flex-col font-siliguri"
-                    >
+            {/* Full-Screen General Calculation History Modal (React Portal) */}
+            {typeof document !== 'undefined' && createPortal(
+                <AnimatePresence>
+                    {showHistory && (
+                        <motion.div
+                            initial={{ opacity: 0, x: 24 }}
+                            animate={{ opacity: 1, x: 0 }}
+                            exit={{ opacity: 0, x: 24 }}
+                            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                            className="fixed inset-0 w-screen h-screen h-[100dvh] bg-slate-50 dark:bg-gray-950 z-[9999] flex flex-col font-siliguri"
+                        >
                         <div className="flex items-center justify-between px-3.5 py-3 bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800 shadow-xs safe-top">
                             <div className="flex items-center space-x-2">
                                 <button
@@ -3125,22 +3168,26 @@ const AmarHisab = ({ onBack }) => {
                                 ))
                             )}
                         </div>
-                    </motion.div>
-                )}
-            </AnimatePresence>
+                        </motion.div>
+                    )}
+                </AnimatePresence>,
+                document.body
+            )}
 
             {/* ============================================================ */}
-            {/* SAFETY DELETE CONFIRMATION ALERT DIALOG (Click to Confirm)   */}
+            {/* SAFETY DELETE CONFIRMATION ALERT DIALOG (React Portal)       */}
             {/* ============================================================ */}
-            <AnimatePresence>
-                {deleteTarget && (
-                    <motion.div
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        exit={{ opacity: 0 }}
-                        className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
-                        onClick={() => { triggerHaptics(); setDeleteTarget(null); }}
-                    >
+            {typeof document !== 'undefined' && createPortal(
+                <AnimatePresence>
+                    {deleteTarget && (
+                        <motion.div
+                            initial={{ opacity: 0 }}
+                            animate={{ opacity: 1 }}
+                            exit={{ opacity: 0 }}
+                            transition={{ duration: 0.2 }}
+                            className="fixed inset-0 w-screen h-screen h-[100dvh] z-[9999] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+                            onClick={() => { triggerHaptics(); setDeleteTarget(null); }}
+                        >
                         <motion.div
                             initial={{ scale: 0.9, opacity: 0, y: 10 }}
                             animate={{ scale: 1, opacity: 1, y: 0 }}
@@ -3197,27 +3244,32 @@ const AmarHisab = ({ onBack }) => {
                                     </span>
                                 </button>
                             </div>
+                            </motion.div>
                         </motion.div>
-                    </motion.div>
-                )}
-            </AnimatePresence>
+                    )}
+                </AnimatePresence>,
+                document.body
+            )}
 
             {/* ============================================================ */}
             {/* DELETION SUCCESS TOAST / SNACKBAR FEEDBACK                   */}
             {/* ============================================================ */}
-            <AnimatePresence>
-                {deleteToastMsg && (
-                    <motion.div
-                        initial={{ opacity: 0, y: -20, scale: 0.9 }}
-                        animate={{ opacity: 1, y: 0, scale: 1 }}
-                        exit={{ opacity: 0, y: -20, scale: 0.9 }}
-                        className="fixed top-12 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 bg-rose-600 text-white rounded-2xl shadow-xl flex items-center space-x-2 font-siliguri font-bold text-sm"
-                    >
-                        <Trash2 size={16} className="text-rose-200" />
-                        <span>{deleteToastMsg}</span>
-                    </motion.div>
-                )}
-            </AnimatePresence>
+            {typeof document !== 'undefined' && createPortal(
+                <AnimatePresence>
+                    {deleteToastMsg && (
+                        <motion.div
+                            initial={{ opacity: 0, y: -20, scale: 0.9 }}
+                            animate={{ opacity: 1, y: 0, scale: 1 }}
+                            exit={{ opacity: 0, y: -20, scale: 0.9 }}
+                            className="fixed top-12 left-1/2 -translate-x-1/2 z-[9999] px-4 py-2.5 bg-rose-600 text-white rounded-2xl shadow-xl flex items-center space-x-2 font-siliguri font-bold text-sm"
+                        >
+                            <Trash2 size={16} className="text-rose-200" />
+                            <span>{deleteToastMsg}</span>
+                        </motion.div>
+                    )}
+                </AnimatePresence>,
+                document.body
+            )}
         </div>
     );
 };

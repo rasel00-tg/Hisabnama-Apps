@@ -1,4 +1,4 @@
-import React, { useState, useContext, useMemo } from 'react';
+import React, { useState, useContext, useMemo, useCallback } from 'react';
 import { toBengaliNumber } from '../utils/bengaliUtils';
 import { 
     differenceInYears, differenceInMonths, differenceInDays, 
@@ -6,12 +6,70 @@ import {
 } from 'date-fns';
 import { AppContext } from '../context/AppContext';
 import { 
-    Calendar, User, Gift, Clock, ArrowLeft, Sparkles, 
-    CalendarDays, Sun, Timer, Zap, Activity, Check, X,
-    ChevronDown, RotateCcw, Flame
+    Calendar, Gift, Clock, ArrowLeft, 
+    CalendarDays, Sun, Timer, Zap, Activity,
+    ChevronDown, Flame
 } from 'lucide-react';
-import { motion, AnimatePresence } from 'framer-motion';
 import { Haptics, ImpactStyle } from '@capacitor/haptics';
+import SmoothWheelDatePicker from './SmoothWheelDatePicker';
+
+// Realistic Multi-Tone Colorful SVG Icons (No AI Sparkles)
+const ColorfulWallCalendarIcon = ({ size = 24 }) => (
+    <svg width={size} height={size} viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <rect x="3" y="6" width="26" height="23" rx="5" fill="#FFFFFF" stroke="#CBD5E1" strokeWidth="1.2" />
+        <path d="M3 11C3 8.23858 5.23858 6 8 6H24C26.7614 6 29 8.23858 29 11V13H3V11Z" fill="#EF4444" />
+        <rect x="9" y="3" width="3" height="6" rx="1.5" fill="#475569" />
+        <rect x="20" y="3" width="3" height="6" rx="1.5" fill="#475569" />
+        <rect x="7" y="16" width="4" height="3.5" rx="1" fill="#3B82F6" />
+        <rect x="14" y="16" width="4" height="3.5" rx="1" fill="#10B981" />
+        <rect x="21" y="16" width="4" height="3.5" rx="1" fill="#F59E0B" />
+        <rect x="7" y="22" width="4" height="3.5" rx="1" fill="#10B981" />
+        <rect x="14" y="22" width="4" height="3.5" rx="1" fill="#EF4444" />
+        <rect x="21" y="22" width="4" height="3.5" rx="1" fill="#6366F1" />
+    </svg>
+);
+
+const ColorfulBirthdayBadgeIcon = ({ size = 16 }) => (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <rect x="3" y="12" width="18" height="9" rx="2.5" fill="#F43F5E" />
+        <path d="M3 14.5C5 16 7 16 9 14.5C11 13 13 13 15 14.5C17 16 19 16 21 14.5V12.5C21 11.4 20.1 10.5 19 10.5H5C3.9 10.5 3 11.4 3 12.5V14.5Z" fill="#FDE68A" />
+        <rect x="11" y="6" width="2" height="4.5" rx="1" fill="#38BDF8" />
+        <path d="M12 2.2C12 2.2 14 4 14 5.2C14 6.2 13.1 6.8 12 6.8C10.9 6.8 10 6.2 10 5.2C10 4 12 2.2 12 2.2Z" fill="#F59E0B" />
+    </svg>
+);
+
+const ColorfulAnalogClockIcon = ({ size = 22 }) => (
+    <svg width={size} height={size} viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <circle cx="16" cy="16" r="13.5" fill="#2563EB" />
+        <circle cx="16" cy="16" r="11" fill="#FFFFFF" />
+        <circle cx="16" cy="7.5" r="1" fill="#94A3B8" />
+        <circle cx="16" cy="24.5" r="1" fill="#94A3B8" />
+        <circle cx="7.5" cy="16" r="1" fill="#94A3B8" />
+        <circle cx="24.5" cy="16" r="1" fill="#94A3B8" />
+        <path d="M16 16V10" stroke="#1E293B" strokeWidth="2.2" strokeLinecap="round" />
+        <path d="M16 16L21 18.5" stroke="#0EA5E9" strokeWidth="2" strokeLinecap="round" />
+        <path d="M16 16L12.5 20.5" stroke="#EF4444" strokeWidth="1.2" strokeLinecap="round" />
+        <circle cx="16" cy="16" r="1.8" fill="#F59E0B" />
+    </svg>
+);
+
+const ColorfulHourglassIcon = ({ size = 20 }) => (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <rect x="5" y="2.5" width="14" height="2.4" rx="1.2" fill="#FDE047" />
+        <rect x="5" y="19.1" width="14" height="2.4" rx="1.2" fill="#FDE047" />
+        <path d="M7 5H17V7.2C17 9.4 15.2 11.2 13 12C15.2 12.8 17 14.6 17 16.8V19H7V16.8C7 14.6 8.8 12.8 11 12C8.8 11.2 7 9.4 7 7.2V5Z" fill="#FFFFFF" fillOpacity="0.92" />
+        <path d="M9 7H15C14.7 8.8 13.5 10.1 12 10.7C10.5 10.1 9.3 8.8 9 7Z" fill="#F59E0B" />
+        <path d="M8.5 18H15.5C15.2 16.2 13.8 15 12 14.4C10.2 15 8.8 16.2 8.5 18Z" fill="#F59E0B" />
+    </svg>
+);
+
+const ColorfulResetIcon = ({ size = 20 }) => (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <circle cx="12" cy="12" r="10" fill="#FFFFFF" fillOpacity="0.2" />
+        <path d="M4.8 12A7.2 7.2 0 1 0 7.1 6.7L4.8 8.9" stroke="#FFFFFF" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M4.8 4.8V8.9H8.9" stroke="#FDE047" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+);
 
 const MONTH_NAMES_BN = [
     'জানুয়ারি', 'ফেব্রুয়ারি', 'মার্চ', 'এপ্রিল', 'মে', 'জুন',
@@ -207,61 +265,66 @@ const AgeCalculator = ({ onBack }) => {
         return language === 'bn' ? toBengaliNumber(str) : str;
     };
 
-    // Days in current modal selection
-    const modalDaysCount = useMemo(() => {
-        return getDaysInMonth(pickerModal.year, pickerModal.month);
-    }, [pickerModal.year, pickerModal.month]);
-
-    const yearsList = useMemo(() => {
-        const currentYear = today.getFullYear() + 2;
-        const list = [];
-        for (let y = currentYear; y >= 1920; y--) {
-            list.push(y);
-        }
-        return list;
+    const handlePickerChange = useCallback(({ year, month, day }) => {
+        setPickerModal((prev) => ({
+            ...prev,
+            year,
+            month,
+            day,
+        }));
     }, []);
+
+    const handlePickerCancel = useCallback(() => {
+        triggerHaptics();
+        setPickerModal((prev) => ({ ...prev, isOpen: false }));
+    }, []);
+
+    const isShowingResult = Boolean(calculated && ageStats && !ageStats.isFuture);
+
+    const handleResetCalculation = useCallback(() => {
+        triggerHaptics();
+        setCalculated(false);
+        setDob('');
+        setTargetDate(todayISO);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    }, [todayISO]);
 
     return (
         <div className="w-full mx-auto flex flex-col space-y-3.5 pb-8 pt-0 px-1 box-border font-siliguri select-none">
             
-            {/* Topbar: Minimal Clean Header without AppBar */}
-            <div className="flex items-center justify-between py-1 px-1 shrink-0">
-                <div className="flex items-center space-x-2">
-                    {onBack && (
+            {/* Topbar: True-Centered Header (40px | 1fr | 40px) without Refresh button */}
+            <div className="grid grid-cols-[40px_1fr_40px] items-center gap-2 py-1 px-1 shrink-0">
+                <div className="flex items-center justify-start">
+                    {onBack ? (
                         <button
+                            type="button"
                             onClick={() => { triggerHaptics(); onBack(); }}
-                            className="p-1.5 -ml-1 text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-xl transition-all active:scale-95 cursor-pointer"
+                            style={{ touchAction: 'manipulation' }}
+                            className="w-10 h-10 text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-xl flex items-center justify-center transition-transform active:scale-92 cursor-pointer"
                             title="ফিরে যান"
+                            aria-label="ফিরে যান"
                         >
-                            <ArrowLeft size={20} />
+                            <ArrowLeft size={21} />
                         </button>
+                    ) : (
+                        <div className="w-10 h-10" aria-hidden="true" />
                     )}
-                    <div>
-                        <h1 className="text-xl sm:text-2xl font-black text-gray-900 dark:text-white flex items-center space-x-2">
-                            <span>{language === 'bn' ? 'বয়স ক্যালকুলেটর' : 'Age Calculator'}</span>
-                            <span className="text-[10px] uppercase font-black tracking-wider px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-300/60 dark:border-emerald-800/80">
-                                PRO
-                            </span>
-                        </h1>
-                        <p className="text-xs font-semibold text-gray-500 dark:text-gray-400">
-                            {language === 'bn' ? 'আপনার বয়স ও পূর্ণাঙ্গ জীবন পরিসংখ্যান' : 'Accurate age and complete life statistics'}
-                        </p>
-                    </div>
                 </div>
 
-                <button
-                    onClick={() => {
-                        triggerHaptics();
-                        setDob('');
-                        setTargetDate(todayISO);
-                        setCalculated(false);
-                    }}
-                    className="p-2.5 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 rounded-2xl border border-emerald-200/80 dark:border-emerald-800/80 shadow-xs transition-all active:scale-95 cursor-pointer flex items-center space-x-1 text-xs font-bold"
-                    title="রিসেট করুন"
-                >
-                    <RotateCcw size={15} />
-                    <span className="hidden sm:inline">{language === 'bn' ? 'রিসেট' : 'Reset'}</span>
-                </button>
+                <div className="text-center min-w-0">
+                    <h1 className="text-xl sm:text-2xl font-black text-gray-900 dark:text-white inline-flex items-center justify-center space-x-2">
+                        <span>{language === 'bn' ? 'বয়স ক্যালকুলেটর' : 'Age Calculator'}</span>
+                        <span className="text-[10px] uppercase font-black tracking-wider px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-300/60 dark:border-emerald-800/80">
+                            PRO
+                        </span>
+                    </h1>
+                    <p className="text-xs font-semibold text-gray-500 dark:text-gray-400">
+                        {language === 'bn' ? 'আপনার বয়স ও পূর্ণাঙ্গ জীবন পরিসংখ্যান' : 'Accurate age and complete life statistics'}
+                    </p>
+                </div>
+
+                {/* Equal-width balance spacer for mathematical true horizontal center */}
+                <div className="w-10 h-10" aria-hidden="true" />
             </div>
 
             {/* Top Featured Hero Banner */}
@@ -272,8 +335,8 @@ const AgeCalculator = ({ onBack }) => {
                 </div>
 
                 <div className="relative z-10 flex items-center space-x-3.5">
-                    <div className="w-11 h-11 rounded-2xl bg-white/15 backdrop-blur-md border border-white/20 flex items-center justify-center text-white shrink-0 shadow-inner">
-                        <Sparkles size={22} className="text-emerald-100" />
+                    <div className="w-11 h-11 rounded-2xl bg-white/95 border border-white/40 flex items-center justify-center shrink-0 shadow-md">
+                        <ColorfulWallCalendarIcon size={26} />
                     </div>
                     <div className="flex flex-col justify-center">
                         <h2 className="text-xl sm:text-2xl font-black text-white leading-tight tracking-tight drop-shadow-sm">
@@ -293,16 +356,17 @@ const AgeCalculator = ({ onBack }) => {
                     {/* 1. Date of Birth Picker Button (Completely empty initially) */}
                     <div className="space-y-1.5">
                         <label className="text-xs font-black text-gray-700 dark:text-gray-300 flex items-center space-x-1.5 px-1">
-                            <User size={14} className="text-emerald-600 dark:text-emerald-400" />
+                            <ColorfulBirthdayBadgeIcon size={16} />
                             <span>{language === 'bn' ? 'আপনার জন্ম তারিখ' : 'Date of Birth'}</span>
                         </label>
                         <div
                             onClick={() => openDatePicker('dob')}
+                            style={{ touchAction: 'manipulation' }}
                             className="w-full p-3.5 rounded-2xl bg-gray-50 dark:bg-gray-900 hover:bg-emerald-50/50 dark:hover:bg-emerald-950/30 border border-gray-200 dark:border-gray-700/80 hover:border-emerald-400 transition-all cursor-pointer flex items-center justify-between group shadow-xs active:scale-[0.99]"
                         >
                             <div className="flex items-center space-x-2.5 min-w-0">
-                                <div className="w-8 h-8 rounded-xl bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
-                                    <Calendar size={16} />
+                                <div className="w-9 h-9 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200/60 dark:border-rose-800/50 flex items-center justify-center shrink-0 shadow-2xs">
+                                    <ColorfulWallCalendarIcon size={22} />
                                 </div>
                                 <div className="truncate">
                                     {dob ? (
@@ -330,16 +394,17 @@ const AgeCalculator = ({ onBack }) => {
                     {/* 2. Target Date Picker Button (Defaults to Today) */}
                     <div className="space-y-1.5">
                         <label className="text-xs font-black text-gray-700 dark:text-gray-300 flex items-center space-x-1.5 px-1">
-                            <Clock size={14} className="text-teal-600 dark:text-teal-400" />
+                            <ColorfulAnalogClockIcon size={16} />
                             <span>{language === 'bn' ? 'হিসাবের তারিখ (আজকের)' : 'Target Date (Today)'}</span>
                         </label>
                         <div
                             onClick={() => openDatePicker('target')}
+                            style={{ touchAction: 'manipulation' }}
                             className="w-full p-3.5 rounded-2xl bg-gray-50 dark:bg-gray-900 hover:bg-teal-50/50 dark:hover:bg-teal-950/30 border border-gray-200 dark:border-gray-700/80 hover:border-teal-400 transition-all cursor-pointer flex items-center justify-between group shadow-xs active:scale-[0.99]"
                         >
                             <div className="flex items-center space-x-2.5 min-w-0">
-                                <div className="w-8 h-8 rounded-xl bg-teal-100 dark:bg-teal-900/60 text-teal-700 dark:text-teal-300 flex items-center justify-center shrink-0">
-                                    <Clock size={16} />
+                                <div className="w-9 h-9 rounded-xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200/60 dark:border-blue-800/50 flex items-center justify-center shrink-0 shadow-2xs">
+                                    <ColorfulAnalogClockIcon size={22} />
                                 </div>
                                 <div className="truncate">
                                     <span className="text-sm font-black text-gray-900 dark:text-white block leading-tight truncate">
@@ -355,14 +420,28 @@ const AgeCalculator = ({ onBack }) => {
                     </div>
                 </div>
 
-                {/* Calculate Age Button (Triggers age calculation) */}
+                {/* Calculate Age / Reset Calculation Toggle Button */}
                 <button
                     type="button"
-                    onClick={handleCalculate}
-                    className="w-full py-3.5 sm:py-4 bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 hover:from-emerald-500 hover:to-teal-500 active:scale-98 text-white font-black rounded-2xl shadow-lg shadow-emerald-600/30 flex items-center justify-center space-x-2 transition-all cursor-pointer text-base tracking-wide"
+                    onClick={isShowingResult ? handleResetCalculation : handleCalculate}
+                    style={{ touchAction: 'manipulation' }}
+                    className={`w-full py-3.5 sm:py-4 active:scale-98 text-white font-black rounded-2xl flex items-center justify-center space-x-2 transition-all cursor-pointer text-base tracking-wide ${
+                        isShowingResult
+                            ? 'bg-gradient-to-r from-rose-500 via-red-500 to-rose-600 hover:from-rose-400 hover:to-red-500 shadow-lg shadow-rose-500/30'
+                            : 'bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 hover:from-emerald-500 hover:to-teal-500 shadow-lg shadow-emerald-600/30'
+                    }`}
                 >
-                    <Sparkles size={18} />
-                    <span>{language === 'bn' ? 'বয়স হিসাব করুন' : 'Calculate Age'}</span>
+                    {isShowingResult ? (
+                        <>
+                            <ColorfulResetIcon size={20} />
+                            <span>{language === 'bn' ? 'হিসাব রিসেট করুন' : 'Reset Calculation'}</span>
+                        </>
+                    ) : (
+                        <>
+                            <ColorfulHourglassIcon size={20} />
+                            <span>{language === 'bn' ? 'বয়স হিসাব করুন' : 'Calculate Age'}</span>
+                        </>
+                    )}
                 </button>
             </div>
 
@@ -592,189 +671,18 @@ const AgeCalculator = ({ onBack }) => {
                 </div>
             )}
 
-            {/* ============================================================ */}
-            {/* FULL-PAGE & SPACIOUS MODERN DATE PICKER DIALOG MODAL        */}
-            {/* ============================================================ */}
-            <AnimatePresence>
-                {pickerModal.isOpen && (
-                    <motion.div
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        exit={{ opacity: 0 }}
-                        className="fixed inset-0 z-50 flex items-center justify-center p-3.5 sm:p-6 bg-black/75 backdrop-blur-md"
-                        onClick={() => { triggerHaptics(); setPickerModal(prev => ({ ...prev, isOpen: false })); }}
-                    >
-                        <motion.div
-                            initial={{ scale: 0.92, opacity: 0, y: 15 }}
-                            animate={{ scale: 1, opacity: 1, y: 0 }}
-                            exit={{ scale: 0.92, opacity: 0, y: 15 }}
-                            transition={{ type: 'spring', damping: 26, stiffness: 360 }}
-                            onClick={(e) => e.stopPropagation()}
-                            className="w-full max-w-lg bg-white dark:bg-gray-900 rounded-3xl p-5 sm:p-7 shadow-2xl border border-gray-100 dark:border-gray-800 space-y-5 font-siliguri max-h-[92vh] flex flex-col justify-between overflow-y-auto no-scrollbar relative"
-                        >
-                            {/* Modal Header */}
-                            <div className="flex items-center justify-between border-b border-gray-100 dark:border-gray-800 pb-3.5">
-                                <div className="flex items-center space-x-3">
-                                    <div className="w-10 h-10 rounded-2xl bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0 shadow-inner">
-                                        <Calendar size={20} />
-                                    </div>
-                                    <div>
-                                        <h3 className="text-lg sm:text-xl font-black text-gray-900 dark:text-white leading-tight">
-                                            {pickerModal.field === 'dob' 
-                                                ? (language === 'bn' ? 'জন্ম তারিখ নির্বাচন করুন' : 'Select Date of Birth') 
-                                                : (language === 'bn' ? 'হিসাবের তারিখ নির্বাচন করুন' : 'Select Target Date')}
-                                        </h3>
-                                        <p className="text-xs text-gray-500 dark:text-gray-400 font-semibold mt-0.5">
-                                            {language === 'bn' ? 'দিন, মাস ও সাল নির্বাচন করে কনফার্ম করুন' : 'Choose day, month, and year'}
-                                        </p>
-                                    </div>
-                                </div>
-
-                                <button
-                                    type="button"
-                                    onClick={() => { triggerHaptics(); setPickerModal(prev => ({ ...prev, isOpen: false })); }}
-                                    className="p-2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 rounded-2xl hover:bg-gray-100 dark:hover:bg-gray-800 transition-all cursor-pointer"
-                                >
-                                    <X size={22} />
-                                </button>
-                            </div>
-
-                            {/* Selected Date Prominent Highlight Banner */}
-                            <div className="p-3.5 rounded-2xl bg-gradient-to-r from-emerald-500/15 via-teal-500/10 to-cyan-500/15 dark:from-emerald-950/40 dark:via-teal-950/30 dark:to-cyan-950/40 border border-emerald-300/80 dark:border-emerald-800/80 flex items-center justify-between">
-                                <span className="text-xs font-black uppercase text-emerald-700 dark:text-emerald-300 tracking-wider">
-                                    {language === 'bn' ? 'নির্বাচিত তারিখ:' : 'Selected Date:'}
-                                </span>
-                                <span className="text-base sm:text-lg font-black text-emerald-900 dark:text-emerald-100">
-                                    {language === 'bn' 
-                                        ? `${toBengaliNumber(pickerModal.day)} ${MONTH_NAMES_BN[pickerModal.month - 1]} ${toBengaliNumber(pickerModal.year)}` 
-                                        : `${pickerModal.day} ${MONTH_NAMES_EN[pickerModal.month - 1]} ${pickerModal.year}`}
-                                </span>
-                            </div>
-
-                            {/* 3 Large Spacious Selectors: Day, Month, Year */}
-                            <div className="grid grid-cols-3 gap-2.5 sm:gap-4 py-1">
-                                
-                                {/* 1. Day Selector */}
-                                <div className="space-y-1.5">
-                                    <label className="text-xs font-black text-gray-600 dark:text-gray-300 uppercase tracking-wider block text-center">
-                                        {language === 'bn' ? 'দিন (Day)' : 'Day'}
-                                    </label>
-                                    <div className="relative">
-                                        <select
-                                            value={pickerModal.day}
-                                            onChange={(e) => {
-                                                triggerHaptics();
-                                                setPickerModal(prev => ({ ...prev, day: parseInt(e.target.value, 10) }));
-                                            }}
-                                            className="w-full min-h-[52px] sm:min-h-[56px] px-2 py-3 rounded-2xl bg-gray-50 dark:bg-gray-800 border-2 border-gray-200 dark:border-gray-700 hover:border-emerald-400 dark:hover:border-emerald-500 text-gray-900 dark:text-white font-black text-base sm:text-lg text-center outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer transition-all appearance-none"
-                                        >
-                                            {Array.from({ length: modalDaysCount }, (_, i) => i + 1).map((d) => (
-                                                <option key={d} value={d}>
-                                                    {num(d)}
-                                                </option>
-                                            ))}
-                                        </select>
-                                        <div className="absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none text-gray-400">
-                                            <ChevronDown size={16} />
-                                        </div>
-                                    </div>
-                                </div>
-
-                                {/* 2. Month Selector */}
-                                <div className="space-y-1.5">
-                                    <label className="text-xs font-black text-gray-600 dark:text-gray-300 uppercase tracking-wider block text-center">
-                                        {language === 'bn' ? 'মাস (Month)' : 'Month'}
-                                    </label>
-                                    <div className="relative">
-                                        <select
-                                            value={pickerModal.month}
-                                            onChange={(e) => {
-                                                triggerHaptics();
-                                                setPickerModal(prev => ({ ...prev, month: parseInt(e.target.value, 10) }));
-                                            }}
-                                            className="w-full min-h-[52px] sm:min-h-[56px] px-2 py-3 rounded-2xl bg-gray-50 dark:bg-gray-800 border-2 border-gray-200 dark:border-gray-700 hover:border-emerald-400 dark:hover:border-emerald-500 text-gray-900 dark:text-white font-black text-sm sm:text-base text-center outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer transition-all appearance-none"
-                                        >
-                                            {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
-                                                <option key={m} value={m}>
-                                                    {language === 'bn' ? MONTH_NAMES_BN[m - 1] : MONTH_NAMES_EN[m - 1]}
-                                                </option>
-                                            ))}
-                                        </select>
-                                        <div className="absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none text-gray-400">
-                                            <ChevronDown size={16} />
-                                        </div>
-                                    </div>
-                                </div>
-
-                                {/* 3. Year Selector */}
-                                <div className="space-y-1.5">
-                                    <label className="text-xs font-black text-gray-600 dark:text-gray-300 uppercase tracking-wider block text-center">
-                                        {language === 'bn' ? 'সাল (Year)' : 'Year'}
-                                    </label>
-                                    <div className="relative">
-                                        <select
-                                            value={pickerModal.year}
-                                            onChange={(e) => {
-                                                triggerHaptics();
-                                                setPickerModal(prev => ({ ...prev, year: parseInt(e.target.value, 10) }));
-                                            }}
-                                            className="w-full min-h-[52px] sm:min-h-[56px] px-2 py-3 rounded-2xl bg-gray-50 dark:bg-gray-800 border-2 border-gray-200 dark:border-gray-700 hover:border-emerald-400 dark:hover:border-emerald-500 text-gray-900 dark:text-white font-black text-base sm:text-lg text-center outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer transition-all appearance-none"
-                                        >
-                                            {yearsList.map((y) => (
-                                                <option key={y} value={y}>
-                                                    {num(y)}
-                                                </option>
-                                            ))}
-                                        </select>
-                                        <div className="absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none text-gray-400">
-                                            <ChevronDown size={16} />
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-
-                            {/* Shortcut: Set to Today button */}
-                            <div className="flex justify-end pt-1">
-                                <button
-                                    type="button"
-                                    onClick={() => {
-                                        triggerHaptics();
-                                        setPickerModal(prev => ({
-                                            ...prev,
-                                            year: today.getFullYear(),
-                                            month: today.getMonth() + 1,
-                                            day: today.getDate()
-                                        }));
-                                    }}
-                                    className="text-xs font-bold text-emerald-600 dark:text-emerald-400 hover:underline flex items-center space-x-1 cursor-pointer py-1"
-                                >
-                                    <Clock size={13} />
-                                    <span>{language === 'bn' ? 'আজকের তারিখ সেট করুন' : 'Set to Today'}</span>
-                                </button>
-                            </div>
-
-                            {/* Modal Action Buttons: Cancel and Confirm */}
-                            <div className="grid grid-cols-2 gap-3.5 pt-3 border-t border-gray-100 dark:border-gray-800">
-                                <button
-                                    type="button"
-                                    onClick={() => { triggerHaptics(); setPickerModal(prev => ({ ...prev, isOpen: false })); }}
-                                    className="w-full py-3.5 sm:py-4 rounded-2xl bg-gray-100 hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300 font-black text-sm sm:text-base transition-all cursor-pointer active:scale-95 border border-gray-200 dark:border-gray-700/60"
-                                >
-                                    {language === 'bn' ? 'বাতিল' : 'Cancel'}
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={confirmDatePicker}
-                                    className="w-full py-3.5 sm:py-4 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-black text-sm sm:text-base transition-all cursor-pointer active:scale-95 shadow-lg shadow-emerald-600/30 flex items-center justify-center space-x-2"
-                                >
-                                    <Check size={18} />
-                                    <span>{language === 'bn' ? 'কনফার্ম করুন' : 'Confirm'}</span>
-                                </button>
-                            </div>
-                        </motion.div>
-                    </motion.div>
-                )}
-            </AnimatePresence>
+            {/* Smooth 3-Column Wheel Bottom Sheet Date Picker (Portal -> document.body, z-[9999]) */}
+            <SmoothWheelDatePicker
+                isOpen={pickerModal.isOpen}
+                field={pickerModal.field}
+                year={pickerModal.year}
+                month={pickerModal.month}
+                day={pickerModal.day}
+                language={language}
+                onChange={handlePickerChange}
+                onCancel={handlePickerCancel}
+                onConfirm={confirmDatePicker}
+            />
         </div>
     );
 };

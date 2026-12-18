@@ -10,6 +10,7 @@ import { toBengaliNumber, formatBengaliFullDateTime, amountInWords, getBanglaDat
 import { notes } from '../data/notes';
 import { AppContext } from '../context/AppContext';
 import { Haptics, ImpactStyle } from '@capacitor/haptics';
+import CustomNumericKeypad from './CustomNumericKeypad';
 
 // Consistent live timer font stack ensuring 100% flawless Unicode Bengali numbers and Latin text
 const TIMER_FONT_FAMILY = "'Hind Siliguri', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
@@ -79,7 +80,7 @@ const NOTE_ROW_PALETTES = {
 };
 
 // Memoized Color-Coded Single-Column NoteCard Component
-const NoteCardItem = memo(({ note, isFocused, noteCount, subtotal, language, onSelect }) => {
+const NoteCardItem = memo(({ note, isFocused, noteCount, subtotal, language, onSelect, rowRef }) => {
     const palette = NOTE_ROW_PALETTES[note.value] || {
         card: 'bg-white dark:bg-gray-900 border-slate-200/70 dark:border-gray-800 hover:border-slate-300',
         text: 'text-slate-900 dark:text-white',
@@ -94,8 +95,12 @@ const NoteCardItem = memo(({ note, isFocused, noteCount, subtotal, language, onS
 
     return (
         <div
-            onClick={() => onSelect(note.value)}
-            style={{ fontFamily: TIMER_FONT_FAMILY }}
+            ref={rowRef}
+            onClick={(e) => {
+                e.stopPropagation();
+                onSelect(note.value);
+            }}
+            style={{ fontFamily: TIMER_FONT_FAMILY, touchAction: 'manipulation' }}
             className={`cursor-pointer transition-all duration-200 rounded-2xl py-2 px-3 sm:px-3.5 border flex items-center justify-between shadow-2xs hover:shadow-xs font-siliguri ${palette.card} ${
                 isFocused
                     ? 'border-2 border-emerald-500 dark:border-emerald-400 ring-4 ring-emerald-500/25 shadow-lg shadow-emerald-500/10 scale-[1.015]'
@@ -183,6 +188,78 @@ const CashCalculator = ({ onOpenHistory }) => {
     const [showDuplicateSaveAlertModal, setShowDuplicateSaveAlertModal] = useState(false);
     const [time, setTime] = useState(new Date());
     const exportRef = useRef(null);
+    const scrollContainerRef = useRef(null);
+    const totalCardWrapperRef = useRef(null);
+    const noteRowRefs = useRef({});
+
+    // Smart Auto-Scroll: ensure active note row stays visible above the custom keypad
+    useEffect(() => {
+        if (!isKeyboardVisible || focusedNote === null) return;
+
+        const timer = setTimeout(() => {
+            const containerEl = scrollContainerRef.current;
+            const rowEl = noteRowRefs.current[focusedNote];
+            if (!containerEl || !rowEl) return;
+
+            const keypadHeight = 320;
+            const safeMargin = 16;
+            const rowRect = rowEl.getBoundingClientRect();
+            const visibleBottom = window.innerHeight - keypadHeight - safeMargin;
+
+            if (rowRect.bottom > visibleBottom) {
+                const delta = rowRect.bottom - visibleBottom;
+                containerEl.scrollTo({
+                    top: containerEl.scrollTop + delta,
+                    behavior: 'smooth',
+                });
+            } else {
+                const containerRect = containerEl.getBoundingClientRect();
+                if (rowRect.top < containerRect.top + 8) {
+                    const delta = rowRect.top - (containerRect.top + 12);
+                    containerEl.scrollTo({
+                        top: Math.max(0, containerEl.scrollTop + delta),
+                        behavior: 'smooth',
+                    });
+                }
+            }
+        }, 60);
+
+        return () => clearTimeout(timer);
+    }, [isKeyboardVisible, focusedNote]);
+
+    // Scroll-linked progressive fade-out for Total Calculation card (60fps, zero re-renders)
+    useEffect(() => {
+        const scrollEl = scrollContainerRef.current;
+        const cardEl = totalCardWrapperRef.current;
+        if (!scrollEl || !cardEl) return;
+
+        let rafId = null;
+
+        const updateOpacity = () => {
+            rafId = null;
+            const fadeDistance = Math.min(180, Math.max(140, cardEl.offsetHeight || 160));
+            const progress = Math.min(1, Math.max(0, scrollEl.scrollTop / fadeDistance));
+            const opacity = 1 - progress;
+            cardEl.style.opacity = String(opacity);
+            cardEl.style.pointerEvents = opacity <= 0.05 ? 'none' : '';
+        };
+
+        const handleScroll = () => {
+            if (rafId === null) {
+                rafId = window.requestAnimationFrame(updateOpacity);
+            }
+        };
+
+        updateOpacity();
+        scrollEl.addEventListener('scroll', handleScroll, { passive: true });
+
+        return () => {
+            scrollEl.removeEventListener('scroll', handleScroll);
+            if (rafId !== null) {
+                window.cancelAnimationFrame(rafId);
+            }
+        };
+    }, []);
 
     // Digital Clock Timer
     useEffect(() => {
@@ -971,7 +1048,8 @@ const CashCalculator = ({ onOpenHistory }) => {
 
             {/* 1. Combined Fixed Header & Total Money Counter Card (Sticky Top) */}
             <header 
-                style={{ fontFamily: TIMER_FONT_FAMILY }}
+                ref={totalCardWrapperRef}
+                style={{ fontFamily: TIMER_FONT_FAMILY, opacity: 1, willChange: 'opacity' }}
                 className="flex-none w-full z-30 px-3.5 pt-[max(env(safe-area-inset-top,0px),10px)] pb-4 bg-gradient-to-r from-red-800 via-rose-900 to-rose-950 text-white shadow-xl shadow-red-950/25 border-b border-red-500/20 rounded-b-[2rem] font-siliguri"
             >
                 <div className="max-w-md sm:max-w-lg mx-auto space-y-2.5">
@@ -1019,16 +1097,37 @@ const CashCalculator = ({ onOpenHistory }) => {
 
                             {/* History Icon Button in Combined Header */}
                             <button
+                                type="button"
                                 onClick={(e) => {
                                     e.stopPropagation();
                                     triggerHaptic();
                                     if (onOpenHistory) onOpenHistory();
                                 }}
-                                className="relative p-2.5 bg-white/15 hover:bg-white/25 active:bg-white/35 rounded-full border border-white/25 shadow-sm flex items-center justify-center cursor-pointer transition-all active:scale-90"
+                                style={{
+                                    touchAction: 'manipulation',
+                                    WebkitTapHighlightColor: 'transparent',
+                                    transition: 'transform 100ms ease-out, background-color 100ms ease-out',
+                                }}
+                                className="relative w-10 h-10 min-w-[40px] min-h-[40px] bg-white/15 hover:bg-white/25 active:bg-white/30 active:scale-[0.92] rounded-full border border-white/30 shadow-sm backdrop-blur-xs flex items-center justify-center cursor-pointer select-none focus:outline-none"
                                 title="হিস্ট্রি দেখুন"
                                 aria-label="হিস্ট্রি দেখুন"
                             >
-                                <Clock size={18} className="text-white" />
+                                <svg
+                                    width="20"
+                                    height="20"
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    strokeWidth="2.1"
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                    className="text-white"
+                                    aria-hidden="true"
+                                >
+                                    <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                                    <path d="M3 3v5h5" />
+                                    <path d="M12 7v5l3.2 1.8" />
+                                </svg>
                                 {historyList.length > 0 && (
                                     <span 
                                         style={{ fontFamily: TIMER_FONT_FAMILY }}
@@ -1156,7 +1255,7 @@ const CashCalculator = ({ onOpenHistory }) => {
             </AnimatePresence>
 
             {/* 2. Independent Scroll Area: All 10 note cards and action buttons always scroll smoothly */}
-            <div className={`flex-1 w-full overflow-y-auto overscroll-contain no-scrollbar ${isKeyboardVisible ? 'pb-80 sm:pb-84' : 'pb-32'}`}>
+            <div ref={scrollContainerRef} className={`flex-1 w-full overflow-y-auto overscroll-contain no-scrollbar ${isKeyboardVisible ? 'pb-80 sm:pb-84' : 'pb-32'}`}>
                 <div className="w-full max-w-md sm:max-w-lg mx-auto flex flex-col pt-2">
                     {/* Single-Column List of 10 Notes */}
                     <div className="space-y-2 px-3 w-full">
@@ -1174,6 +1273,11 @@ const CashCalculator = ({ onOpenHistory }) => {
                                     subtotal={subtotal}
                                     language={language}
                                     onSelect={handleSelectNote}
+                                    rowRef={(el) => {
+                                        if (el) {
+                                            noteRowRefs.current[note.value] = el;
+                                        }
+                                    }}
                                 />
                             );
                         })}
@@ -1207,88 +1311,32 @@ const CashCalculator = ({ onOpenHistory }) => {
                 </div>
             </div>
 
-            {/* Custom Numeric Keypad Container (Rendered ONLY when isKeyboardVisible === true) */}
-            {isKeyboardVisible && (
-                <div
-                    onClick={(e) => e.stopPropagation()}
-                    style={{ fontFamily: TIMER_FONT_FAMILY }}
-                    className="fixed bottom-[4.75rem] sm:bottom-[5rem] left-2 right-2 z-40 max-w-md mx-auto bg-gradient-to-b from-gray-900 via-gray-900 to-black text-white p-3 sm:p-3.5 rounded-2xl shadow-2xl border border-emerald-500/30 overflow-hidden font-siliguri animate-fade-in"
-                >
-                    {/* Keypad Header */}
-                    <div className="flex items-center justify-between px-1 pb-2 mb-1.5 border-b border-gray-800">
-                        <div className="flex items-center space-x-2.5">
-                            <span 
-                                style={{ fontFamily: TIMER_FONT_FAMILY }}
-                                className="bg-emerald-500 text-white font-black text-xs sm:text-sm px-2.5 py-0.5 rounded-lg shadow-xs"
-                            >
-                                ৳{focusedNote || 0}
-                            </span>
-                            <div>
-                                <p 
-                                    style={{ fontFamily: TIMER_FONT_FAMILY }}
-                                    className="text-[10px] text-gray-400 font-bold uppercase tracking-wider"
-                                >
-                                    {language === 'bn' ? 'নোটের মোট' : 'Note Total'}
-                                </p>
-                                <p 
-                                    style={{ fontFamily: TIMER_FONT_FAMILY }}
-                                    className="text-xs sm:text-sm font-black text-emerald-400 leading-none tabular-nums"
-                                >
-                                    ৳{((counts[focusedNote] || 0) * (focusedNote || 0)).toLocaleString('en-US')}
-                                </p>
-                            </div>
-                        </div>
-
-                        <div className="flex items-center space-x-1.5">
-                            <button
-                                onClick={() => handleKeypress('PREV')}
-                                className="p-1.5 bg-gray-800 hover:bg-gray-700 active:scale-95 rounded-lg text-gray-300 transition-transform cursor-pointer"
-                                title="পূর্ববর্তী"
-                            >
-                                <ChevronLeft size={18} />
-                            </button>
-                            <button
-                                onClick={() => handleKeypress('NEXT')}
-                                className="p-1.5 bg-gray-800 hover:bg-gray-700 active:scale-95 rounded-lg text-gray-300 transition-transform cursor-pointer"
-                                title="পরবর্তী"
-                            >
-                                <ChevronRight size={18} />
-                            </button>
-                            <button
-                                onClick={handleCloseKeyboard}
-                                className="p-1.5 bg-rose-500/20 hover:bg-rose-500/30 text-rose-400 active:scale-95 rounded-lg ml-1 transition-transform cursor-pointer"
-                                title="বন্ধ করুন"
-                            >
-                                <ChevronDown size={18} />
-                            </button>
-                        </div>
-                    </div>
-
-                    {/* Pure Numeric 4x4 Keypad Grid with Responsive Touch Target Heights (Always Pure English Digits) */}
-                    <div className="grid grid-cols-4 gap-1.5 sm:gap-2">
-                        <button onClick={() => handleKeypress('1')} style={{ fontFamily: TIMER_FONT_FAMILY }} className="h-11 sm:h-12 bg-gray-800/95 active:bg-emerald-600 active:scale-95 rounded-xl font-black text-xl text-white shadow-xs border border-gray-700/60 flex items-center justify-center transition-all cursor-pointer">1</button>
-                        <button onClick={() => handleKeypress('2')} style={{ fontFamily: TIMER_FONT_FAMILY }} className="h-11 sm:h-12 bg-gray-800/95 active:bg-emerald-600 active:scale-95 rounded-xl font-black text-xl text-white shadow-xs border border-gray-700/60 flex items-center justify-center transition-all cursor-pointer">2</button>
-                        <button onClick={() => handleKeypress('3')} style={{ fontFamily: TIMER_FONT_FAMILY }} className="h-11 sm:h-12 bg-gray-800/95 active:bg-emerald-600 active:scale-95 rounded-xl font-black text-xl text-white shadow-xs border border-gray-700/60 flex items-center justify-center transition-all cursor-pointer">3</button>
-                        <button onClick={() => handleKeypress('BACKSPACE')} className="h-11 sm:h-12 bg-rose-500/20 hover:bg-rose-500/30 text-rose-400 active:scale-95 rounded-xl font-bold flex items-center justify-center shadow-xs border border-rose-500/30 transition-all cursor-pointer"><Delete size={22} /></button>
-
-                        <button onClick={() => handleKeypress('4')} style={{ fontFamily: TIMER_FONT_FAMILY }} className="h-11 sm:h-12 bg-gray-800/95 active:bg-emerald-600 active:scale-95 rounded-xl font-black text-xl text-white shadow-xs border border-gray-700/60 flex items-center justify-center transition-all cursor-pointer">4</button>
-                        <button onClick={() => handleKeypress('5')} style={{ fontFamily: TIMER_FONT_FAMILY }} className="h-11 sm:h-12 bg-gray-800/95 active:bg-emerald-600 active:scale-95 rounded-xl font-black text-xl text-white shadow-xs border border-gray-700/60 flex items-center justify-center transition-all cursor-pointer">5</button>
-                        <button onClick={() => handleKeypress('6')} style={{ fontFamily: TIMER_FONT_FAMILY }} className="h-11 sm:h-12 bg-gray-800/95 active:bg-emerald-600 active:scale-95 rounded-xl font-black text-xl text-white shadow-xs border border-gray-700/60 flex items-center justify-center transition-all cursor-pointer">6</button>
-                        <button onClick={() => handleKeypress('CLEAR')} style={{ fontFamily: TIMER_FONT_FAMILY }} className="h-11 sm:h-12 bg-amber-500/20 hover:bg-amber-500/30 text-amber-400 active:scale-95 rounded-xl font-black text-base flex items-center justify-center shadow-xs border border-amber-500/30 transition-all cursor-pointer">C</button>
-
-                        <button onClick={() => handleKeypress('7')} style={{ fontFamily: TIMER_FONT_FAMILY }} className="h-11 sm:h-12 bg-gray-800/95 active:bg-emerald-600 active:scale-95 rounded-xl font-black text-xl text-white shadow-xs border border-gray-700/60 flex items-center justify-center transition-all cursor-pointer">7</button>
-                        <button onClick={() => handleKeypress('8')} style={{ fontFamily: TIMER_FONT_FAMILY }} className="h-11 sm:h-12 bg-gray-800/95 active:bg-emerald-600 active:scale-95 rounded-xl font-black text-xl text-white shadow-xs border border-gray-700/60 flex items-center justify-center transition-all cursor-pointer">8</button>
-                        <button onClick={() => handleKeypress('9')} style={{ fontFamily: TIMER_FONT_FAMILY }} className="h-11 sm:h-12 bg-gray-800/95 active:bg-emerald-600 active:scale-95 rounded-xl font-black text-xl text-white shadow-xs border border-gray-700/60 flex items-center justify-center transition-all cursor-pointer">9</button>
-                        <button onClick={() => handleKeypress('00')} style={{ fontFamily: TIMER_FONT_FAMILY }} className="h-11 sm:h-12 bg-gray-800/95 active:bg-emerald-600 active:scale-95 rounded-xl font-black text-lg text-emerald-400 shadow-xs border border-gray-700/60 flex items-center justify-center transition-all cursor-pointer">00</button>
-
-                        <button onClick={() => handleKeypress('0')} style={{ fontFamily: TIMER_FONT_FAMILY }} className="h-11 sm:h-12 bg-gray-800/95 active:bg-emerald-600 active:scale-95 rounded-xl font-black text-xl text-white shadow-xs border border-gray-700/60 flex items-center justify-center transition-all cursor-pointer">0</button>
-                        <button onClick={() => handleKeypress('000')} style={{ fontFamily: TIMER_FONT_FAMILY }} className="h-11 sm:h-12 bg-gray-800/95 active:bg-emerald-600 active:scale-95 rounded-xl font-black text-lg text-emerald-400 shadow-xs border border-gray-700/60 flex items-center justify-center transition-all cursor-pointer">000</button>
-                        <button onClick={handleCloseKeyboard} style={{ fontFamily: TIMER_FONT_FAMILY }} className="col-span-2 h-11 sm:h-12 bg-emerald-600 hover:bg-emerald-500 active:scale-95 rounded-xl font-black text-sm text-white shadow-md flex items-center justify-center space-x-1.5 font-siliguri transition-all cursor-pointer">
-                            <span>{language === 'bn' ? 'সম্পন্ন' : 'Done'}</span>
-                        </button>
-                    </div>
-                </div>
-            )}
+            {/* Pre-mounted Smooth Custom Numeric Keypad (GPU translate3d slide) */}
+            <CustomNumericKeypad
+                isOpen={isKeyboardVisible}
+                activeLabel={
+                    focusedNote !== null
+                        ? (language === 'bn' ? `${toBengaliNumber(focusedNote)} টাকার নোট` : `৳${focusedNote} Note`)
+                        : ''
+                }
+                language={language}
+                onDigit={(digit) => handleKeypress(digit)}
+                onBackspace={() => handleKeypress('BACKSPACE')}
+                onClear={() => handleKeypress('CLEAR')}
+                onArrowUp={() => {
+                    if (focusedNote === null) {
+                        handleCloseKeyboard();
+                        return;
+                    }
+                    const currentIndex = notes.findIndex((n) => n.value === focusedNote);
+                    if (currentIndex > 0) {
+                        handleKeypress('PREV');
+                    } else {
+                        handleCloseKeyboard();
+                    }
+                }}
+                onClose={handleCloseKeyboard}
+            />
         </div>
     );
 };

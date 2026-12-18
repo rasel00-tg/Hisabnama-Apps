@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import Header from './components/Header';
 import FooterMenu from './components/FooterMenu';
@@ -202,10 +203,10 @@ function App() {
           <AnimatePresence mode="wait">
             <motion.div
               key={activeTab}
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.15, ease: "easeInOut" }}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0, transitionEnd: { transform: 'none' } }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
             >
               {renderContent()}
             </motion.div>
@@ -229,25 +230,27 @@ function App() {
           )}
         </AnimatePresence>
 
-        {/* Right-side Navigation Drawer */}
-        <AnimatePresence>
-          {showDrawer && (
-            <>
-              {/* Backdrop */}
-              <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 0.5 }}
-                exit={{ opacity: 0 }}
-                onClick={() => setShowDrawer(false)}
-                className="fixed inset-0 bg-black/40 z-50 backdrop-blur-xs"
-              />
-              {/* Drawer Panel */}
-              <motion.div
-                initial={{ x: '100%' }}
-                animate={{ x: 0 }}
-                exit={{ x: '100%' }}
-                transition={{ type: 'spring', damping: 26, stiffness: 220 }}
-                className="fixed top-0 right-0 bottom-0 w-72 max-w-[80vw] bg-gradient-to-b from-white via-slate-50 to-emerald-50/20 dark:from-gray-950 dark:via-gray-900 dark:to-emerald-950/20 shadow-2xl z-50 p-4 flex flex-col justify-between border-l border-emerald-500/10 font-siliguri"
+        {/* Right-side Navigation Drawer (React Portal -> document.body, z-[9999]) */}
+        {typeof document !== 'undefined' && createPortal(
+          <AnimatePresence>
+            {showDrawer && (
+              <div className="fixed inset-0 w-screen h-screen h-[100dvh] z-[9999]">
+                {/* Backdrop */}
+                <motion.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.2 }}
+                  onClick={() => setShowDrawer(false)}
+                  className="fixed inset-0 bg-black/45 backdrop-blur-xs"
+                />
+                {/* Drawer Panel */}
+                <motion.div
+                  initial={{ x: '100%' }}
+                  animate={{ x: 0 }}
+                  exit={{ x: '100%' }}
+                  transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                  className="fixed top-0 right-0 bottom-0 w-72 max-w-[82vw] h-screen h-[100dvh] bg-gradient-to-b from-white via-slate-50 to-emerald-50/20 dark:from-gray-950 dark:via-gray-900 dark:to-emerald-950/20 shadow-2xl z-10 p-4 flex flex-col justify-between border-l border-emerald-500/10 font-siliguri"
               >
                 <div className="space-y-3 overflow-hidden flex flex-col max-h-[calc(100vh-2rem)]">
                   {/* Drawer Header */}
@@ -408,10 +411,12 @@ function App() {
                   <p className="font-bold text-gray-600 dark:text-gray-300">হিসাবনামা v{CURRENT_APP_VERSION}</p>
                   <p className="text-[11px] text-gray-400 dark:text-gray-500">স্মার্ট হিসাবনামা অ্যাপ © ২০২৬</p>
                 </div>
-              </motion.div>
-            </>
-          )}
-        </AnimatePresence>
+                </motion.div>
+              </div>
+            )}
+          </AnimatePresence>,
+          document.body
+        )}
 
         {/* Blocking Force Update Dialog */}
         {forceUpdateInfo && (
