@@ -414,14 +414,12 @@ export const saveRamadanSettings = (settings) => {
 };
 
 const formatEnTime12 = (dateObj) => {
-    if (!dateObj) return '--:--';
-    const raw = dateObj.toLocaleTimeString('en-US', {
-        hour: '2-digit',
-        minute: '2-digit',
-        hour12: true,
-    });
-    const bnToEn = { '০': '0', '১': '1', '২': '2', '৩': '3', '৪': '4', '৫': '5', '৬': '6', '৭': '7', '৮': '8', '৯': '9' };
-    return raw.replace(/[০-৯]/g, (d) => bnToEn[d] || d);
+    if (!dateObj || isNaN(dateObj.getTime())) return '--:--';
+    const h24 = dateObj.getHours();
+    const m = String(dateObj.getMinutes()).padStart(2, '0');
+    const period = h24 >= 12 ? 'PM' : 'AM';
+    const h12 = String(h24 % 12 || 12).padStart(2, '0');
+    return `${h12}:${m} ${period}`;
 };
 
 const parseHHMMOnDate = (baseDate, hhmm) => {

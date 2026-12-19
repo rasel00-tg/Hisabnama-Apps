@@ -101,24 +101,25 @@ const NoteCardItem = memo(({ note, isFocused, noteCount, subtotal, language, onS
                 onSelect(note.value);
             }}
             style={{ fontFamily: TIMER_FONT_FAMILY, touchAction: 'manipulation' }}
-            className={`cursor-pointer transition-all duration-200 rounded-2xl py-2 px-3 sm:px-3.5 border flex items-center justify-between shadow-2xs hover:shadow-xs font-siliguri ${palette.card} ${
+            className={`cursor-pointer transition-colors duration-150 rounded-2xl py-2 px-3 sm:px-3.5 border flex items-center justify-between shadow-2xs hover:shadow-xs font-siliguri ${palette.card} ${
                 isFocused
-                    ? 'border-2 border-emerald-500 dark:border-emerald-400 ring-4 ring-emerald-500/25 shadow-lg shadow-emerald-500/10 scale-[1.015]'
+                    ? 'border-2 border-emerald-500 dark:border-emerald-400 ring-4 ring-emerald-500/25 shadow-lg shadow-emerald-500/10'
                     : 'border-slate-200/80 dark:border-gray-800'
             }`}
         >
-            {/* (a) Note Image (w-16 h-9, High Resolution) + (b) Note Value (Always English) */}
+            {/* (a) Crisp Anti-Aliased Banknote Image (Natural ~2.1:1 Ratio, Zero Nearest-Neighbor Pixelation) + (b) Note Value */}
             <div className="flex items-center space-x-2.5 sm:space-x-3 shrink-0 min-w-0">
-                <div className="w-16 h-9 min-w-[64px] max-w-[64px] h-[36px] min-h-[36px] max-h-[36px] bg-white/90 dark:bg-gray-800/90 rounded-md overflow-hidden flex items-center justify-center shrink-0 border border-slate-200/70 dark:border-gray-700/70 shadow-2xs">
+                <div className="w-[72px] h-[34px] min-w-[72px] max-w-[72px] min-h-[34px] max-h-[34px] bg-white dark:bg-gray-900 rounded-lg overflow-hidden flex items-center justify-center shrink-0 border border-slate-200/80 dark:border-gray-700/80 shadow-2xs">
                     <img
                         src={note.image}
                         alt={note.label}
+                        decoding="async"
+                        loading="eager"
                         style={{
-                            imageRendering: '-webkit-optimize-contrast',
-                            transform: 'translateZ(0)',
-                            backfaceVisibility: 'hidden'
+                            imageRendering: 'auto',
+                            backfaceVisibility: 'hidden',
                         }}
-                        className="w-full h-full object-contain p-0.5 shrink-0"
+                        className="w-full h-full object-contain shrink-0 select-none"
                         onError={(e) => {
                             if (!e.target.dataset.triedFallback) {
                                 e.target.dataset.triedFallback = 'true';
@@ -173,6 +174,51 @@ const CashCalculator = ({ onOpenHistory }) => {
     const [counts, setCounts] = useState({});
     const [focusedNote, setFocusedNote] = useState(null);
     const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
+    const shockwaveLayerRef = useRef(null);
+
+    // Zero re-render GPU touch shockwave spawner (direct DOM pool, never blocks vertical scroll or header buttons)
+    const handleTotalCardPointerDown = useCallback((e) => {
+        if (e.target && typeof e.target.closest === 'function' && e.target.closest('button')) {
+            return;
+        }
+        const layer = shockwaveLayerRef.current;
+        if (!layer) return;
+
+        const rect = layer.getBoundingClientRect();
+        const x = e.clientX - rect.left;
+        const y = e.clientY - rect.top;
+
+        // Cap simultaneous shockwave pairs to keep GPU ultra-light on rapid multi-taps
+        while (layer.childElementCount >= 8) {
+            layer.removeChild(layer.firstChild);
+        }
+
+        const ring = document.createElement('span');
+        ring.className = 'home-shockwave-ring';
+        ring.style.left = `${x}px`;
+        ring.style.top = `${y}px`;
+
+        const glow = document.createElement('span');
+        glow.className = 'home-shockwave-glow';
+        glow.style.left = `${x}px`;
+        glow.style.top = `${y}px`;
+
+        const cleanup = (node) => {
+            if (node && node.parentNode === layer) {
+                layer.removeChild(node);
+            }
+        };
+
+        ring.addEventListener('animationend', () => cleanup(ring), { once: true });
+        glow.addEventListener('animationend', () => cleanup(glow), { once: true });
+        setTimeout(() => {
+            cleanup(ring);
+            cleanup(glow);
+        }, 620);
+
+        layer.appendChild(glow);
+        layer.appendChild(ring);
+    }, []);
     const [isResetting, setIsResetting] = useState(false);
     const [showShareModal, setShowShareModal] = useState(false);
     const [showEmptyAlertModal, setShowEmptyAlertModal] = useState(false);
@@ -1049,29 +1095,58 @@ const CashCalculator = ({ onOpenHistory }) => {
             {/* 1. Combined Fixed Header & Total Money Counter Card (Sticky Top) */}
             <header 
                 ref={totalCardWrapperRef}
-                style={{ fontFamily: TIMER_FONT_FAMILY, opacity: 1, willChange: 'opacity' }}
-                className="flex-none w-full z-30 px-3.5 pt-[max(env(safe-area-inset-top,0px),10px)] pb-4 bg-gradient-to-r from-red-800 via-rose-900 to-rose-950 text-white shadow-xl shadow-red-950/25 border-b border-red-500/20 rounded-b-[2rem] font-siliguri"
+                onPointerDown={handleTotalCardPointerDown}
+                style={{ fontFamily: TIMER_FONT_FAMILY, opacity: 1, willChange: 'opacity', touchAction: 'pan-y' }}
+                className="relative overflow-hidden flex-none w-full z-30 px-3.5 pt-[max(env(safe-area-inset-top,0px),10px)] pb-4 home-crimson-radar-bg text-white shadow-xl shadow-red-950/35 border-b border-rose-200/25 rounded-b-[2rem]"
             >
-                <div className="max-w-md sm:max-w-lg mx-auto space-y-2.5">
+                {/* 90° Rotated Landscape Crimson Radar Rings & Glowing Corner Arcs (z-0, GPU-isolated, pointer-events-none) */}
+                <div
+                    className="absolute inset-0 pointer-events-none z-0 overflow-hidden"
+                    style={{ contain: 'paint layout' }}
+                    aria-hidden="true"
+                >
+                    {/* Opposite Corner Glowing White-Border Arcs (Bottom-Left & Top-Right) */}
+                    <div className="home-crimson-corner-arc absolute -bottom-[142px] -left-[92px] w-[224px] h-[224px] rounded-full" />
+                    <div className="home-crimson-corner-arc absolute -top-[142px] -right-[92px] w-[224px] h-[224px] rounded-full" />
+
+                    {/* 4 Staggered Concentric Expanding Radar Rings from Exact Center */}
+                    <span className="home-crimson-radar-ring" style={{ animationDelay: '0s' }} />
+                    <span className="home-crimson-radar-ring" style={{ animationDelay: '0.7s' }} />
+                    <span className="home-crimson-radar-ring" style={{ animationDelay: '1.4s' }} />
+                    <span className="home-crimson-radar-ring" style={{ animationDelay: '2.1s' }} />
+
+                    {/* Soft Readability Vignette Scrim */}
+                    <div className="absolute inset-0 bg-black/15" />
+                </div>
+
+                {/* Zero-Rerender Touch Shockwave Overlay Layer (z-[5], pointer-events-none) */}
+                <div
+                    ref={shockwaveLayerRef}
+                    className="absolute inset-0 pointer-events-none z-[5] overflow-hidden"
+                    style={{ contain: 'paint layout' }}
+                    aria-hidden="true"
+                />
+
+                <div className="relative z-10 max-w-md sm:max-w-lg mx-auto space-y-2.5">
                     {/* Top Row: App Brand & Actions */}
                     <div className="flex justify-between items-center h-auto">
-                        {/* Left: Brand Logo & Title */}
+                        {/* Left: Enlarged Brand Logo & Title */}
                         <div className="flex items-center gap-2.5 min-w-0">
                             <img 
                                 src="/icon.png" 
                                 alt="Logo" 
-                                className="w-8 h-8 sm:w-9 sm:h-9 object-contain shrink-0 drop-shadow-sm rounded-xl border border-white/20" 
+                                className="w-[42px] h-[42px] sm:w-11 sm:h-11 object-contain shrink-0 drop-shadow-md rounded-xl border border-white/25 bg-white/10 p-0.5" 
                             />
-                            <div className="flex flex-col justify-center min-w-0 pt-1">
+                            <div className="flex flex-col justify-center min-w-0">
                                 <h1 
-                                    style={{ fontFamily: TIMER_FONT_FAMILY }}
-                                    className="text-base sm:text-lg font-black leading-normal tracking-tight text-white drop-shadow-xs truncate"
+                                    style={{ fontFamily: TIMER_FONT_FAMILY, textShadow: '0 1px 6px rgba(0,0,0,0.32)' }}
+                                    className="text-base sm:text-lg font-black leading-snug tracking-tight text-white truncate"
                                 >
                                     {language === 'en' ? 'Hisabnama' : 'হিসাবনামা'}
                                 </h1>
                                 <p 
                                     style={{ fontFamily: TIMER_FONT_FAMILY }}
-                                    className="text-[10px] sm:text-[11px] font-bold text-rose-200/90 leading-tight -mt-0.5 truncate"
+                                    className="text-[10.5px] sm:text-[11px] font-bold text-rose-100/95 leading-tight -mt-0.5 truncate"
                                 >
                                     {language === 'en' ? 'Smart Utility App' : 'স্মার্ট ইউটিলিটি অ্যাপ'}
                                 </p>
@@ -1079,23 +1154,23 @@ const CashCalculator = ({ onOpenHistory }) => {
                         </div>
 
                         {/* Right: Clock/Date + Quick Action Icons (History & Share) */}
-                        <div className="flex items-center space-x-2.5 shrink-0">
+                        <div className="flex items-center space-x-2 shrink-0">
                             <div className="text-right flex flex-col justify-center shrink-0 pr-0.5">
                                 <p 
-                                    style={{ fontFamily: TIMER_FONT_FAMILY }}
+                                    style={{ fontFamily: TIMER_FONT_FAMILY, textShadow: '0 1px 4px rgba(0,0,0,0.28)' }}
                                     className="font-black text-xs sm:text-sm tabular-nums text-white leading-tight"
                                 >
                                     {formattedTime}
                                 </p>
                                 <p 
                                     style={{ fontFamily: TIMER_FONT_FAMILY }}
-                                    className="text-[9px] sm:text-[10px] font-bold text-rose-200/80 leading-tight"
+                                    className="text-[9.5px] sm:text-[10px] font-bold text-rose-100/90 leading-tight"
                                 >
                                     {getBanglaDate()}
                                 </p>
                             </div>
 
-                            {/* History Icon Button in Combined Header */}
+                            {/* Real Multi-Tone Colorful History Icon Button */}
                             <button
                                 type="button"
                                 onClick={(e) => {
@@ -1106,27 +1181,40 @@ const CashCalculator = ({ onOpenHistory }) => {
                                 style={{
                                     touchAction: 'manipulation',
                                     WebkitTapHighlightColor: 'transparent',
-                                    transition: 'transform 100ms ease-out, background-color 100ms ease-out',
+                                    transition: 'transform 80ms ease-out, background-color 100ms ease-out',
                                 }}
-                                className="relative w-10 h-10 min-w-[40px] min-h-[40px] bg-white/15 hover:bg-white/25 active:bg-white/30 active:scale-[0.92] rounded-full border border-white/30 shadow-sm backdrop-blur-xs flex items-center justify-center cursor-pointer select-none focus:outline-none"
+                                className="relative w-10 h-10 min-w-[40px] min-h-[40px] bg-white/15 hover:bg-white/25 active:bg-white/30 active:scale-90 rounded-full border border-white/25 shadow-sm backdrop-blur-sm flex items-center justify-center cursor-pointer select-none focus:outline-none"
                                 title="হিস্ট্রি দেখুন"
                                 aria-label="হিস্ট্রি দেখুন"
                             >
                                 <svg
-                                    width="20"
-                                    height="20"
-                                    viewBox="0 0 24 24"
+                                    width="24"
+                                    height="24"
+                                    viewBox="0 0 32 32"
                                     fill="none"
-                                    stroke="currentColor"
-                                    strokeWidth="2.1"
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    className="text-white"
+                                    xmlns="http://www.w3.org/2000/svg"
                                     aria-hidden="true"
                                 >
-                                    <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
-                                    <path d="M3 3v5h5" />
-                                    <path d="M12 7v5l3.2 1.8" />
+                                    {/* Bright Teal/Cyan Counter-Clockwise Rewind Arc & Arrow */}
+                                    <path
+                                        d="M6.2 12.2C7.8 7.4 12.3 4 17.6 4C24.2 4 29.4 9.3 29.4 16C29.4 22.7 24.1 28 17.4 28C12.7 28 8.6 25.3 6.7 21.4"
+                                        stroke="#22D3EE"
+                                        strokeWidth="2.4"
+                                        strokeLinecap="round"
+                                    />
+                                    <path
+                                        d="M3.2 9.4L5.9 13.4L9.9 10.7"
+                                        stroke="#22D3EE"
+                                        strokeWidth="2.4"
+                                        strokeLinecap="round"
+                                        strokeLinejoin="round"
+                                    />
+                                    {/* Golden/Amber Outer Ring & Pure White Clock Dial */}
+                                    <circle cx="17.4" cy="16" r="8.8" fill="#FFFFFF" stroke="#F59E0B" strokeWidth="2.2" />
+                                    {/* Deep Navy Hour Hand & Vibrant Orange Minute Hand */}
+                                    <path d="M17.4 11.4V16" stroke="#1E3A8A" strokeWidth="2.1" strokeLinecap="round" />
+                                    <path d="M17.4 16L21.1 18.2" stroke="#F97316" strokeWidth="2.1" strokeLinecap="round" />
+                                    <circle cx="17.4" cy="16" r="1.4" fill="#1E3A8A" />
                                 </svg>
                                 {historyList.length > 0 && (
                                     <span 
@@ -1150,7 +1238,7 @@ const CashCalculator = ({ onOpenHistory }) => {
                                         setShowShareModal(true);
                                     }
                                 }}
-                                className="p-2.5 bg-white/20 hover:bg-white/35 active:bg-white/45 rounded-full ring-2 ring-white/30 animate-pulse shadow-md flex items-center justify-center cursor-pointer select-none touch-manipulation transition-all active:scale-90"
+                                className="p-2.5 bg-white/15 hover:bg-white/30 active:bg-white/40 rounded-full ring-2 ring-white/25 animate-pulse shadow-md flex items-center justify-center cursor-pointer select-none touch-manipulation transition-all active:scale-90"
                                 title="শেয়ার করুন"
                                 aria-label="শেয়ার করুন"
                             >
@@ -1162,26 +1250,26 @@ const CashCalculator = ({ onOpenHistory }) => {
                     {/* Integrated Total Money Counter Section (Always English Digits) */}
                     <div className="pt-2 border-t border-white/15 text-center space-y-1">
                         <p 
-                            style={{ fontFamily: TIMER_FONT_FAMILY }}
-                            className="text-rose-200/90 text-xs font-bold leading-none"
+                            style={{ fontFamily: TIMER_FONT_FAMILY, textShadow: '0 1px 4px rgba(0,0,0,0.26)' }}
+                            className="text-rose-100/95 text-xs font-bold leading-none"
                         >
                             {t.totalMoney}
                         </p>
                         <h2 
-                            style={{ fontFamily: TIMER_FONT_FAMILY }}
-                            className="text-[2.6rem] sm:text-5xl font-black tabular-nums drop-shadow-md whitespace-nowrap overflow-hidden text-ellipsis leading-tight tracking-tight"
+                            style={{ fontFamily: TIMER_FONT_FAMILY, textShadow: '0 2px 12px rgba(0,0,0,0.35)' }}
+                            className="text-[2.6rem] sm:text-5xl font-black tabular-nums text-white whitespace-nowrap overflow-hidden text-ellipsis leading-tight tracking-tight"
                         >
                             ৳{totalAmount.toLocaleString('en-US')}
                         </h2>
                         <div className="flex justify-center items-center space-x-2 pt-0.5">
                             <p 
-                                style={{ fontFamily: TIMER_FONT_FAMILY }}
-                                className="text-rose-200/90 text-xs sm:text-sm font-bold flex items-center leading-normal"
+                                style={{ fontFamily: TIMER_FONT_FAMILY, textShadow: '0 1px 4px rgba(0,0,0,0.26)' }}
+                                className="text-rose-100/95 text-xs sm:text-sm font-bold flex items-center leading-normal"
                             >
                                 <span>{t.totalNotes}:</span>
                                 <span 
                                     style={{ fontFamily: TIMER_FONT_FAMILY }}
-                                    className="text-white text-xs sm:text-sm font-black ml-1.5"
+                                    className="text-[#FEF08A] text-xs sm:text-sm font-black ml-1.5"
                                 >
                                     {totalNotes.toLocaleString('en-US')} {language === 'en' ? 'Notes' : 'টি'}
                                 </span>
@@ -1190,8 +1278,8 @@ const CashCalculator = ({ onOpenHistory }) => {
                         {/* In Words Amount */}
                         <div className="pt-0.5 flex justify-center items-center px-2">
                             <p 
-                                style={{ fontFamily: TIMER_FONT_FAMILY }}
-                                className="text-rose-100/90 font-bold text-xs sm:text-[13px] leading-snug tracking-normal text-center drop-shadow-xs font-siliguri"
+                                style={{ fontFamily: TIMER_FONT_FAMILY, textShadow: '0 1px 4px rgba(0,0,0,0.28)' }}
+                                className="text-[#FFE4E6] font-bold text-xs sm:text-[13px] leading-snug tracking-normal text-center"
                             >
                                 {amountInWords(totalAmount, language)}
                             </p>

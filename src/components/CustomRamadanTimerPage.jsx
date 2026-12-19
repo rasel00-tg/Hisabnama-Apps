@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback, memo } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ArrowLeft, Bell, ChevronLeft, ChevronRight, Check, RotateCcw, Save } from 'lucide-react';
+import { ArrowLeft, Bell, ChevronLeft, ChevronRight, RotateCcw, Save } from 'lucide-react';
 import { toBengaliNumber } from '../utils/bengaliUtils';
 import {
     getDynamicRamadanEidState,
@@ -14,14 +14,25 @@ import {
     getDefaultRamadanSettings,
     getAutoSehriIftarForDate,
     formatDateToHHMM,
-    buildRamadanNotificationPreview,
+    resolveEffectiveRamadanDayTimes,
 } from '../utils/notificationService';
 import { SehriLanternColorIcon, IftarSunsetColorIcon } from './RamadanSchedulePanel';
 
-const APP_BN_FONT = "'AlinurTotsomo', 'Alinur Totsomo', 'Hind Siliguri', sans-serif";
+// Scoped Bengali font stack: CleanBengaliDigits (U+09E6-09EF) for crisp tall ০-৯ + AlinurTatsamaNoDigits (excludes ০-৯) + Hind Siliguri / Noto Sans Bengali
+const GLOBAL_BN_FONT = "'CleanBengaliDigits', 'AlinurTatsamaNoDigits', 'Hind Siliguri', 'Noto Sans Bengali', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
 const SEHRI_PRESET_MINS = [5, 10, 15, 30, 45, 60];
 const IFTAR_PRESET_MINS = [5, 10, 15, 30];
 const RAMADAN_DAYS = Array.from({ length: 30 }, (_, i) => i + 1);
+
+// Deterministic pure-English 12h formatter (never uses locale Bengali AM/PM)
+const formatEnTime12 = (dateObj) => {
+    if (!dateObj || isNaN(dateObj.getTime())) return '--:--';
+    const h24 = dateObj.getHours();
+    const m = String(dateObj.getMinutes()).padStart(2, '0');
+    const period = h24 >= 12 ? 'PM' : 'AM';
+    const h12 = String(h24 % 12 || 12).padStart(2, '0');
+    return `${h12}:${m} ${period}`;
+};
 
 // Realistic Colorful Calendar-Warning SVG Icon (No AI Sparkles)
 const ColorfulRamadanWarningIcon = ({ size = 44 }) => (
@@ -37,8 +48,17 @@ const ColorfulRamadanWarningIcon = ({ size = 44 }) => (
     </svg>
 );
 
-// Reusable Full-Screen Centered Warning Popup Modal (Portal -> document.body, z-[10000])
-export const RamadanNotStartedWarningModal = memo(({ isOpen, language = 'bn', onClose }) => {
+// Realistic Colorful Green Check Success SVG Icon
+const ColorfulSuccessCheckIcon = ({ size = 44 }) => (
+    <svg width={size} height={size} viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <circle cx="24" cy="24" r="20" fill="#10B981" />
+        <circle cx="24" cy="24" r="16" fill="#059669" />
+        <path d="M16 24.5L21.5 30L33 18.5" stroke="#FFFFFF" strokeWidth="3.8" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+);
+
+// Unified Full-Screen Centered Global Popup Modal (Portal -> document.body, z-[10000])
+export const RamadanGlobalPopup = memo(({ isOpen, variant = 'warning', title, message, buttonLabel, language = 'bn', onClose }) => {
     useEffect(() => {
         if (!isOpen) return;
         const prevBody = document.body.style.overflow;
@@ -53,6 +73,8 @@ export const RamadanNotStartedWarningModal = memo(({ isOpen, language = 'bn', on
 
     if (typeof document === 'undefined') return null;
 
+    const isSuccess = variant === 'success';
+
     return createPortal(
         <AnimatePresence>
             {isOpen && (
@@ -62,8 +84,8 @@ export const RamadanNotStartedWarningModal = memo(({ isOpen, language = 'bn', on
                     exit={{ opacity: 0 }}
                     transition={{ duration: 0.2 }}
                     onClick={onClose}
-                    style={{ fontFamily: APP_BN_FONT }}
-                    className="fixed inset-0 w-screen h-screen h-[100dvh] z-[10000] flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs font-totsomo select-none"
+                    style={{ fontFamily: GLOBAL_BN_FONT }}
+                    className="ramadan-custom-page-font fixed inset-0 w-screen h-screen h-[100dvh] z-[10000] flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs select-none"
                 >
                     <motion.div
                         initial={{ scale: 0.92, opacity: 0 }}
@@ -71,32 +93,46 @@ export const RamadanNotStartedWarningModal = memo(({ isOpen, language = 'bn', on
                         exit={{ scale: 0.92, opacity: 0 }}
                         transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
                         onClick={(e) => e.stopPropagation()}
-                        className="w-full max-w-[340px] bg-white dark:bg-gray-900 rounded-3xl p-6 shadow-2xl border border-amber-300/60 dark:border-amber-700/50 text-center space-y-4 relative overflow-hidden"
+                        className={`w-full max-w-[345px] bg-white dark:bg-gray-900 rounded-3xl p-6 shadow-2xl border text-center space-y-4 relative overflow-hidden ${
+                            isSuccess
+                                ? 'border-emerald-300/70 dark:border-emerald-700/60'
+                                : 'border-amber-300/70 dark:border-amber-700/60'
+                        }`}
                     >
-                        <div className="absolute top-0 inset-x-0 h-1.5 bg-gradient-to-r from-amber-500 via-teal-500 to-emerald-600" />
+                        <div
+                            className={`absolute top-0 inset-x-0 h-1.5 ${
+                                isSuccess
+                                    ? 'bg-gradient-to-r from-emerald-500 via-teal-500 to-cyan-500'
+                                    : 'bg-gradient-to-r from-amber-500 via-teal-500 to-emerald-600'
+                            }`}
+                        />
 
-                        <div className="w-16 h-16 mx-auto rounded-2xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200/80 dark:border-amber-800/60 flex items-center justify-center shadow-inner">
-                            <ColorfulRamadanWarningIcon size={42} />
+                        <div
+                            className={`w-16 h-16 mx-auto rounded-2xl border flex items-center justify-center shadow-inner ${
+                                isSuccess
+                                    ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200/80 dark:border-emerald-800/60'
+                                    : 'bg-amber-50 dark:bg-amber-950/50 border-amber-200/80 dark:border-amber-800/60'
+                            }`}
+                        >
+                            {isSuccess ? <ColorfulSuccessCheckIcon size={40} /> : <ColorfulRamadanWarningIcon size={42} />}
                         </div>
 
                         <div className="space-y-2">
-                            <h3 className="text-xl font-bold text-gray-900 dark:text-white leading-snug">
-                                {language === 'bn' ? 'রমজান এখনো শুরু হয়নি' : 'Ramadan Has Not Started Yet'}
+                            <h3 className="text-lg sm:text-xl font-black text-gray-900 dark:text-white leading-relaxed">
+                                {title}
                             </h3>
                             <p className="text-sm font-medium text-gray-600 dark:text-gray-300 leading-relaxed">
-                                {language === 'bn'
-                                    ? 'পবিত্র রমজান মাস এখনো শুরু না হওয়ায় এখন সেহরি বা ইফতারের রিমাইন্ডার সেট করা যাবে না। রমজান শুরু হলেই আপনি অটোমেটিক রিমাইন্ডার চালু করতে পারবেন।'
-                                    : 'Since the Holy Month of Ramadan has not started yet, Sehri and Iftar reminders cannot be enabled right now. Once Ramadan begins, reminders will unlock automatically.'}
+                                {message}
                             </p>
                         </div>
 
                         <button
                             type="button"
                             onClick={onClose}
-                            style={{ touchAction: 'manipulation' }}
-                            className="w-full py-3 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 active:scale-95 text-white font-bold text-base shadow-md shadow-emerald-600/25 transition-transform cursor-pointer"
+                            style={{ fontFamily: 'inherit', touchAction: 'manipulation' }}
+                            className="w-full py-3 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 active:scale-95 text-white font-bold text-sm sm:text-base shadow-md shadow-emerald-600/25 transition-transform cursor-pointer leading-normal"
                         >
-                            {language === 'bn' ? 'ঠিক আছে' : 'OK'}
+                            {buttonLabel || (language === 'bn' ? 'ঠিক আছে' : 'OK')}
                         </button>
                     </motion.div>
                 </motion.div>
@@ -106,29 +142,39 @@ export const RamadanNotStartedWarningModal = memo(({ isOpen, language = 'bn', on
     );
 });
 
-const formatEnTime12 = (dateObj) => {
-    if (!dateObj) return '--:--';
-    const raw = dateObj.toLocaleTimeString('en-US', {
-        hour: '2-digit',
-        minute: '2-digit',
-        hour12: true,
-    });
-    const bnToEn = { '০': '0', '১': '1', '২': '2', '৩': '3', '৪': '4', '৫': '5', '৬': '6', '৭': '7', '৮': '8', '৯': '9' };
-    return raw.replace(/[০-৯]/g, (d) => bnToEn[d] || d);
-};
+// Named export preserved for IslamicFeatures.jsx external triggers
+export const RamadanNotStartedWarningModal = memo(({ isOpen, language = 'bn', onClose }) => (
+    <RamadanGlobalPopup
+        isOpen={isOpen}
+        variant="warning"
+        title={language === 'bn' ? 'রমজান এখনো শুরু হয়নি' : 'Ramadan Has Not Started Yet'}
+        message={
+            language === 'bn'
+                ? 'পবিত্র রমজান মাস শুরু হলেই আপনি প্রতিদিনের কাস্টম সময় সংরক্ষণ ও রিমাইন্ডার সেট করতে পারবেন।'
+                : 'Once the Holy Month of Ramadan begins, you will be able to save daily custom times and enable reminders.'
+        }
+        language={language}
+        onClose={onClose}
+    />
+));
 
-// Memoized Ramadan Day Chip (Day 1 to Day 30)
+// Memoized Ramadan Day Chip (Day 1 to Day 30) — Exact global font-siliguri, generous padding, zero clipping
 const RamadanDayChip = memo(({ dayNum, dateLabel, isSelected, hasCustom, language, onSelect, chipRef }) => (
     <button
         ref={chipRef}
         type="button"
         onClick={() => onSelect(dayNum)}
         style={{
+            fontFamily: GLOBAL_BN_FONT,
+            letterSpacing: '0',
+            fontFeatureSettings: 'normal',
+            fontVariantNumeric: 'normal',
+            textRendering: 'optimizeLegibility',
             touchAction: 'manipulation',
             WebkitTapHighlightColor: 'transparent',
             transition: 'transform 80ms ease-out, background-color 150ms ease-out',
         }}
-        className={`relative shrink-0 px-3 py-2 rounded-2xl border text-center cursor-pointer active:scale-95 flex flex-col items-center justify-center min-w-[82px] ${
+        className={`relative shrink-0 min-w-[108px] px-3.5 py-2.5 rounded-2xl border text-center cursor-pointer active:scale-95 inline-flex flex-col items-center justify-center overflow-visible leading-[1.5] ${
             isSelected
                 ? 'bg-gradient-to-br from-emerald-600 to-teal-700 text-white border-emerald-500 shadow-md shadow-emerald-600/25'
                 : 'bg-white dark:bg-gray-900 text-gray-800 dark:text-gray-200 border-gray-200 dark:border-gray-700/80 hover:border-emerald-400'
@@ -142,12 +188,30 @@ const RamadanDayChip = memo(({ dayNum, dateLabel, isSelected, hasCustom, languag
                 title="কাস্টম সময় সেভ করা আছে"
             />
         )}
-        <span className="text-xs sm:text-[13px] font-bold leading-tight whitespace-nowrap">
+        <span
+            style={{
+                fontFamily: GLOBAL_BN_FONT,
+                letterSpacing: '0',
+                fontFeatureSettings: 'normal',
+                fontVariantNumeric: 'normal',
+                textRendering: 'optimizeLegibility',
+            }}
+            className="inline-flex items-center justify-center text-[13.5px] font-medium leading-[1.5] whitespace-nowrap overflow-visible"
+        >
             {language === 'bn' ? `${getBengaliOrdinal(dayNum)} রমজান` : `${getEnglishOrdinal(dayNum)} Ram.`}
         </span>
-        <span className={`text-[10px] font-semibold mt-0.5 whitespace-nowrap ${
-            isSelected ? 'text-emerald-100' : 'text-gray-400 dark:text-gray-500'
-        }`}>
+        <span
+            style={{
+                fontFamily: GLOBAL_BN_FONT,
+                letterSpacing: '0',
+                fontFeatureSettings: 'normal',
+                fontVariantNumeric: 'normal',
+                textRendering: 'optimizeLegibility',
+            }}
+            className={`inline-flex items-center justify-center text-[11.5px] font-normal leading-[1.5] whitespace-nowrap overflow-visible ${
+                isSelected ? 'text-emerald-100' : 'text-gray-500 dark:text-gray-400'
+            }`}
+        >
             {dateLabel}
         </span>
     </button>
@@ -162,7 +226,6 @@ const CustomRamadanTimerPage = ({
     onClose,
     onSaveSettings,
     onResetAll,
-    onShowRamadanWarning,
 }) => {
     const ramadanState = useMemo(() => getDynamicRamadanEidState(new Date()), [isOpen]);
     const isRamadanActive = ramadanState.isRamadan;
@@ -170,8 +233,26 @@ const CustomRamadanTimerPage = ({
 
     const [draft, setDraft] = useState(initialSettings);
     const [selectedDay, setSelectedDay] = useState(() => (isRamadanActive ? ramadanState.ramadanDay : 1));
-    const [savedToast, setSavedToast] = useState('');
+    const [popupState, setPopupState] = useState({ isOpen: false, variant: 'warning', title: '', message: '' });
     const chipRefs = useRef({});
+
+    const openGlobalPopup = useCallback((variant, title, message) => {
+        setPopupState({ isOpen: true, variant, title, message });
+    }, []);
+
+    const closeGlobalPopup = useCallback(() => {
+        setPopupState((prev) => ({ ...prev, isOpen: false }));
+    }, []);
+
+    const showPreRamadanBlockedPopup = useCallback(() => {
+        openGlobalPopup(
+            'warning',
+            language === 'bn' ? 'রমজান এখনো শুরু হয়নি' : 'Ramadan Has Not Started Yet',
+            language === 'bn'
+                ? 'পবিত্র রমজান মাস শুরু হলেই আপনি প্রতিদিনের কাস্টম সময় সংরক্ষণ ও রিমাইন্ডার সেট করতে পারবেন।'
+                : 'Once the Holy Month of Ramadan begins, you will be able to save daily custom times and enable reminders.'
+        );
+    }, [language, openGlobalPopup]);
 
     useEffect(() => {
         if (isOpen) {
@@ -222,12 +303,22 @@ const CustomRamadanTimerPage = ({
 
     const autoSehriHHMM = formatDateToHHMM(autoDayTimes.fajr);
     const autoIftarHHMM = formatDateToHHMM(autoDayTimes.maghrib);
+    const autoSehriStr = formatEnTime12(autoDayTimes.fajr);
+    const autoIftarStr = formatEnTime12(autoDayTimes.maghrib);
 
     const savedDayEntry = draft.ramadanDailyTimes?.[selectedDay] || {};
     const isCustomSehri = Boolean(savedDayEntry.isCustomSehri);
     const isCustomIftar = Boolean(savedDayEntry.isCustomIftar);
     const currentSehriValue = isCustomSehri && savedDayEntry.sehriTime ? savedDayEntry.sehriTime : autoSehriHHMM;
     const currentIftarValue = isCustomIftar && savedDayEntry.iftarTime ? savedDayEntry.iftarTime : autoIftarHHMM;
+
+    const effectivePreviewTimes = useMemo(
+        () => resolveEffectiveRamadanDayTimes(draft, selectedDay, currentDayMeta.date, autoDayTimes.fajr, autoDayTimes.maghrib),
+        [draft, selectedDay, currentDayMeta.date, autoDayTimes.fajr, autoDayTimes.maghrib]
+    );
+
+    const previewSehriTimeEn = formatEnTime12(effectivePreviewTimes.sehriDate);
+    const previewIftarTimeEn = formatEnTime12(effectivePreviewTimes.iftarDate);
 
     const updateSelectedDayField = useCallback((patch) => {
         setDraft((prev) => {
@@ -260,50 +351,62 @@ const CustomRamadanTimerPage = ({
 
     const handleAttemptToggleReminder = (key) => {
         if (!isRamadanActive) {
-            onShowRamadanWarning();
+            showPreRamadanBlockedPopup();
             return;
         }
         setDraft((p) => ({ ...p, [key]: !p[key] }));
     };
 
-    const showFeedback = (msg) => {
-        setSavedToast(msg);
-        setTimeout(() => setSavedToast(''), 2000);
-    };
-
     const handleSaveCurrentDay = () => {
+        if (!isRamadanActive) {
+            showPreRamadanBlockedPopup();
+            return;
+        }
         onSaveSettings(draft);
-        showFeedback(
+        openGlobalPopup(
+            'success',
+            language === 'bn' ? 'সময় সংরক্ষিত হয়েছে' : 'Times Saved',
             language === 'bn'
-                ? `${getBengaliOrdinal(selectedDay)} রমজানের সময় সংরক্ষিত হয়েছে`
-                : `Saved times for ${getEnglishOrdinal(selectedDay)} Ramadan`
+                ? `${getBengaliOrdinal(selectedDay)} রমজানের সেহরি ও ইফতারের সময় সফলভাবে সংরক্ষিত হয়েছে।`
+                : `Sehri & Iftar times for ${getEnglishOrdinal(selectedDay)} Ramadan have been saved.`
         );
     };
 
     const handleResetCurrentDay = () => {
+        if (!isRamadanActive) {
+            showPreRamadanBlockedPopup();
+            return;
+        }
         const nextDaily = { ...(draft.ramadanDailyTimes || {}) };
         delete nextDaily[selectedDay];
         const nextDraft = { ...draft, ramadanDailyTimes: nextDaily };
         setDraft(nextDraft);
         onSaveSettings(nextDraft);
-        showFeedback(
+        openGlobalPopup(
+            'success',
+            language === 'bn' ? 'অটো রিসেট সম্পন্ন' : 'Reset Complete',
             language === 'bn'
-                ? `${getBengaliOrdinal(selectedDay)} রমজান অটো রিসেট হয়েছে`
-                : `Reset ${getEnglishOrdinal(selectedDay)} Ramadan to auto`
+                ? `${getBengaliOrdinal(selectedDay)} রমজানের সময় জেলা অনুযায়ী অটো সময়ে রিসেট হয়েছে।`
+                : `${getEnglishOrdinal(selectedDay)} Ramadan has been reset to auto district times.`
         );
     };
 
     const handleResetAllDays = () => {
+        if (!isRamadanActive) {
+            showPreRamadanBlockedPopup();
+            return;
+        }
         const defaults = getDefaultRamadanSettings();
         setDraft(defaults);
         onResetAll(defaults);
-        showFeedback(language === 'bn' ? 'সব দিনের সময় অটো রিসেট হয়েছে' : 'All days reset to auto');
+        openGlobalPopup(
+            'success',
+            language === 'bn' ? 'সব দিন রিসেট সম্পন্ন' : 'All Days Reset',
+            language === 'bn'
+                ? 'রমজানের সব দিনের কাস্টম সময় ও রিমাইন্ডার অটো অবস্থায় রিসেট করা হয়েছে।'
+                : 'All Ramadan custom times and reminders have been reset to auto.'
+        );
     };
-
-    const preview = useMemo(
-        () => buildRamadanNotificationPreview(draft, autoDayTimes.fajr, autoDayTimes.maghrib, selectedDay),
-        [draft, autoDayTimes.fajr, autoDayTimes.maghrib, selectedDay]
-    );
 
     const customDaysCount = Object.values(draft.ramadanDailyTimes || {}).filter(
         (d) => d && (d.isCustomSehri || d.isCustomIftar)
@@ -312,416 +415,462 @@ const CustomRamadanTimerPage = ({
     if (typeof document === 'undefined') return null;
 
     return createPortal(
-        <AnimatePresence>
-            {isOpen && (
-                <motion.div
-                    initial={{ opacity: 0, x: 24 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    exit={{ opacity: 0, x: 24 }}
-                    transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-                    style={{
-                        fontFamily: APP_BN_FONT,
-                        paddingTop: 'max(env(safe-area-inset-top, 0px), 0px)',
-                    }}
-                    className="fixed inset-0 w-screen h-screen h-[100dvh] z-[9999] bg-emerald-50 dark:bg-gray-950 flex flex-col font-totsomo select-none"
-                >
-                    {/* Vibrant Top Header Bar */}
-                    <div className="w-full px-4 py-3.5 bg-gradient-to-r from-[#0C2D48] via-[#0B3B3C] to-[#162447] text-white shadow-lg border-b border-amber-200/20 shrink-0">
-                        <div className="max-w-lg mx-auto grid grid-cols-[40px_1fr_40px] items-center gap-2">
-                            <button
-                                type="button"
-                                onClick={onClose}
-                                style={{ touchAction: 'manipulation' }}
-                                className="w-10 h-10 rounded-2xl bg-white/15 hover:bg-white/25 active:scale-90 text-white flex items-center justify-center transition-transform cursor-pointer border border-white/20"
-                                aria-label={language === 'bn' ? 'ফিরে যান' : 'Go Back'}
-                            >
-                                <ArrowLeft size={20} />
-                            </button>
+        <>
+            <AnimatePresence>
+                {isOpen && (
+                    <motion.div
+                        initial={{ opacity: 0, x: 24 }}
+                        animate={{ opacity: 1, x: 0 }}
+                        exit={{ opacity: 0, x: 24 }}
+                        transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                        style={{
+                            fontFamily: GLOBAL_BN_FONT,
+                            paddingTop: 'max(env(safe-area-inset-top, 0px), 0px)',
+                        }}
+                        className="ramadan-custom-page-font fixed inset-0 w-screen h-screen h-[100dvh] z-[9999] bg-emerald-50 dark:bg-gray-950 flex flex-col select-none"
+                    >
+                        {/* Vibrant Top Header Bar */}
+                        <div className="w-full px-4 py-3.5 bg-gradient-to-r from-[#0C2D48] via-[#0B3B3C] to-[#162447] text-white shadow-lg border-b border-amber-200/20 shrink-0">
+                            <div className="max-w-lg mx-auto grid grid-cols-[40px_1fr_40px] items-center gap-2">
+                                <button
+                                    type="button"
+                                    onClick={onClose}
+                                    style={{ fontFamily: 'inherit', touchAction: 'manipulation' }}
+                                    className="w-10 h-10 rounded-2xl bg-white/15 hover:bg-white/25 active:scale-90 text-white flex items-center justify-center transition-transform cursor-pointer border border-white/20"
+                                    aria-label={language === 'bn' ? 'ফিরে যান' : 'Go Back'}
+                                >
+                                    <ArrowLeft size={20} />
+                                </button>
 
-                            <div className="text-center min-w-0">
-                                <h2 className="text-lg sm:text-xl font-bold text-white tracking-wide truncate">
-                                    {language === 'bn' ? 'কাস্টম রমজান সময় ও রিমাইন্ডার' : 'Custom Ramadan Timers'}
-                                </h2>
-                                <p className="text-[11px] font-medium text-[#FDE68A]/90 truncate">
-                                    {language === 'bn' ? '১ম থেকে ৩০তম রমজান — প্রতিদিনের আলাদা সময় সেট করুন' : 'Customize Sehri & Iftar for each Ramadan day'}
-                                </p>
+                                <div className="text-center min-w-0">
+                                    <h2 className="text-lg sm:text-xl font-black text-white tracking-wide leading-relaxed truncate">
+                                        {language === 'bn' ? 'কাস্টম রমজান সময় ও রিমাইন্ডার' : 'Custom Ramadan Timers'}
+                                    </h2>
+                                    <p className="text-[11px] font-semibold text-[#FDE68A]/95 leading-normal truncate">
+                                        {language === 'bn' ? '১ম থেকে ৩০তম রমজান — প্রতিদিনের আলাদা সময় সেট করুন' : 'Customize Sehri & Iftar for each Ramadan day'}
+                                    </p>
+                                </div>
+
+                                <div className="w-10 h-10" aria-hidden="true" />
                             </div>
-
-                            <div className="w-10 h-10" aria-hidden="true" />
                         </div>
-                    </div>
 
-                    {/* Smooth Horizontal Day 1–30 Selector Bar */}
-                    <div className="w-full bg-white/90 dark:bg-gray-900/95 border-b border-gray-200/80 dark:border-gray-800 px-2.5 py-2.5 shrink-0">
-                        <div className="max-w-lg mx-auto flex items-center gap-1.5">
-                            <button
-                                type="button"
-                                onClick={() => handleSelectDay(Math.max(1, selectedDay - 1))}
-                                disabled={selectedDay <= 1}
-                                style={{ touchAction: 'manipulation' }}
-                                className="w-8 h-12 rounded-xl bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-200 disabled:opacity-35 flex items-center justify-center shrink-0 active:scale-90 cursor-pointer"
-                                aria-label="Previous day"
-                            >
-                                <ChevronLeft size={18} />
-                            </button>
+                        {/* Smooth Horizontal Day 1–30 Selector Bar */}
+                        <div className="w-full bg-white/95 dark:bg-gray-900/95 border-b border-gray-200/80 dark:border-gray-800 px-2.5 py-2.5 shrink-0">
+                            <div className="max-w-lg mx-auto flex items-center gap-1.5">
+                                <button
+                                    type="button"
+                                    onClick={() => handleSelectDay(Math.max(1, selectedDay - 1))}
+                                    disabled={selectedDay <= 1}
+                                    style={{ fontFamily: 'inherit', touchAction: 'manipulation' }}
+                                    className="w-8 h-12 rounded-xl bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-200 disabled:opacity-35 flex items-center justify-center shrink-0 active:scale-90 cursor-pointer"
+                                    aria-label="Previous day"
+                                >
+                                    <ChevronLeft size={18} />
+                                </button>
 
-                            <div
-                                style={{ WebkitOverflowScrolling: 'touch', touchAction: 'pan-x' }}
-                                className="flex-1 flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5 px-0.5"
-                            >
-                                {allRamadanDaysMeta.map(({ dayNum, shortLabel }) => {
-                                    const entry = draft.ramadanDailyTimes?.[dayNum];
-                                    const hasCustom = Boolean(entry && (entry.isCustomSehri || entry.isCustomIftar));
-                                    return (
-                                        <RamadanDayChip
-                                            key={dayNum}
-                                            dayNum={dayNum}
-                                            dateLabel={shortLabel}
-                                            isSelected={selectedDay === dayNum}
-                                            hasCustom={hasCustom}
-                                            language={language}
-                                            onSelect={handleSelectDay}
-                                            chipRef={(el) => {
-                                                if (el) chipRefs.current[dayNum] = el;
-                                            }}
-                                        />
-                                    );
-                                })}
+                                <div
+                                    style={{ WebkitOverflowScrolling: 'touch', touchAction: 'pan-x' }}
+                                    className="flex-1 flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5 px-0.5"
+                                >
+                                    {allRamadanDaysMeta.map(({ dayNum, shortLabel }) => {
+                                        const entry = draft.ramadanDailyTimes?.[dayNum];
+                                        const hasCustom = Boolean(entry && (entry.isCustomSehri || entry.isCustomIftar));
+                                        return (
+                                            <RamadanDayChip
+                                                key={dayNum}
+                                                dayNum={dayNum}
+                                                dateLabel={shortLabel}
+                                                isSelected={selectedDay === dayNum}
+                                                hasCustom={hasCustom}
+                                                language={language}
+                                                onSelect={handleSelectDay}
+                                                chipRef={(el) => {
+                                                    if (el) chipRefs.current[dayNum] = el;
+                                                }}
+                                            />
+                                        );
+                                    })}
+                                </div>
+
+                                <button
+                                    type="button"
+                                    onClick={() => handleSelectDay(Math.min(30, selectedDay + 1))}
+                                    disabled={selectedDay >= 30}
+                                    style={{ fontFamily: 'inherit', touchAction: 'manipulation' }}
+                                    className="w-8 h-12 rounded-xl bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-200 disabled:opacity-35 flex items-center justify-center shrink-0 active:scale-90 cursor-pointer"
+                                    aria-label="Next day"
+                                >
+                                    <ChevronRight size={18} />
+                                </button>
                             </div>
-
-                            <button
-                                type="button"
-                                onClick={() => handleSelectDay(Math.min(30, selectedDay + 1))}
-                                disabled={selectedDay >= 30}
-                                style={{ touchAction: 'manipulation' }}
-                                className="w-8 h-12 rounded-xl bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-200 disabled:opacity-35 flex items-center justify-center shrink-0 active:scale-90 cursor-pointer"
-                                aria-label="Next day"
-                            >
-                                <ChevronRight size={18} />
-                            </button>
                         </div>
-                    </div>
 
-                    {/* Saved Toast Banner */}
-                    <AnimatePresence>
-                        {savedToast && (
-                            <motion.div
-                                initial={{ opacity: 0, y: -12 }}
-                                animate={{ opacity: 1, y: 0 }}
-                                exit={{ opacity: 0, y: -12 }}
-                                className="fixed top-20 left-1/2 -translate-x-1/2 z-[10001] px-4 py-2 rounded-full bg-emerald-700 text-white text-xs font-bold shadow-xl flex items-center space-x-1.5 whitespace-nowrap"
-                            >
-                                <Check size={14} />
-                                <span>{savedToast}</span>
-                            </motion.div>
-                        )}
-                    </AnimatePresence>
-
-                    {/* Scrollable Per-Day Editor Content */}
-                    <div className="flex-1 overflow-y-auto overscroll-contain px-4 py-3.5 no-scrollbar">
-                        <div className="max-w-lg mx-auto space-y-3.5">
-                            {/* Selected Day Summary Bar */}
-                            <div className="flex items-center justify-between px-3.5 py-2.5 rounded-2xl bg-gradient-to-r from-emerald-600/12 via-teal-600/10 to-indigo-600/12 dark:from-emerald-950/40 dark:to-indigo-950/40 border border-emerald-500/20">
-                                <div>
-                                    <span className="text-base font-bold text-emerald-950 dark:text-emerald-100 block leading-tight">
-                                        {language === 'bn'
-                                            ? `${getBengaliOrdinal(selectedDay)} রমজান • ${currentDayMeta.shortLabel}`
-                                            : `${getEnglishOrdinal(selectedDay)} Ramadan • ${currentDayMeta.shortLabel}`}
-                                    </span>
-                                    <span className="text-[11px] font-medium text-gray-600 dark:text-gray-400">
-                                        {language === 'bn'
-                                            ? `অটো সময় — সেহরি: ${formatEnTime12(autoDayTimes.fajr)} | ইফতার: ${formatEnTime12(autoDayTimes.maghrib)}`
-                                            : `Auto — Sehri: ${formatEnTime12(autoDayTimes.fajr)} | Iftar: ${formatEnTime12(autoDayTimes.maghrib)}`}
-                                    </span>
-                                </div>
-                                {customDaysCount > 0 && (
-                                    <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-emerald-600 text-white shrink-0">
-                                        {language === 'bn' ? `${toBengaliNumber(customDaysCount)} দিন কাস্টম` : `${customDaysCount} custom`}
-                                    </span>
-                                )}
-                            </div>
-
-                            {/* ================================================= */}
-                            {/* CARD 1: SEHRI CUSTOM TIMER FOR SELECTED DAY       */}
-                            {/* ================================================= */}
-                            <div className="p-4 rounded-3xl bg-white dark:bg-gray-900 border border-indigo-200/80 dark:border-indigo-800/50 border-t-4 border-t-indigo-600 shadow-md space-y-3">
-                                <div className="flex items-center justify-between">
-                                    <div className="flex items-center space-x-3">
-                                        <div className="w-11 h-11 rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 flex items-center justify-center border border-indigo-200/60 dark:border-indigo-800/60 shrink-0">
-                                            <SehriLanternColorIcon size={28} />
-                                        </div>
-                                        <div>
-                                            <h3 className="text-lg font-bold text-indigo-950 dark:text-indigo-100 leading-tight">
-                                                {language === 'bn' ? 'সেহরির শেষ সময় ও রিমাইন্ডার' : 'Sehri Time & Reminder'}
-                                            </h3>
-                                            <p className="text-xs font-semibold text-indigo-600 dark:text-indigo-300 font-sans tabular-nums">
-                                                {preview.sehriTimeStr} {isCustomSehri ? (language === 'bn' ? '• কাস্টম' : '• Custom') : (language === 'bn' ? '• অটো' : '• Auto')}
-                                            </p>
-                                        </div>
-                                    </div>
-
-                                    {/* Sehri Reminder Toggle (Locked before Ramadan -> Warning Modal) */}
-                                    <button
-                                        type="button"
-                                        onClick={() => handleAttemptToggleReminder('sehriReminderEnabled')}
-                                        style={{ touchAction: 'manipulation' }}
-                                        className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ${
-                                            isRamadanActive && draft.sehriReminderEnabled ? 'bg-indigo-600' : 'bg-gray-300 dark:bg-gray-700'
-                                        }`}
-                                        aria-label="Toggle Sehri Reminder"
-                                    >
-                                        <span
-                                            className={`pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow transition duration-200 ${
-                                                isRamadanActive && draft.sehriReminderEnabled ? 'translate-x-5' : 'translate-x-0'
-                                            }`}
-                                        />
-                                    </button>
-                                </div>
-
-                                {/* Auto vs Custom for Selected Day */}
-                                <div className="grid grid-cols-2 gap-2">
-                                    <button
-                                        type="button"
-                                        onClick={() => updateSelectedDayField({ isCustomSehri: false, sehriTime: autoSehriHHMM })}
-                                        className={`py-2 px-3 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
-                                            !isCustomSehri
-                                                ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
-                                                : 'bg-indigo-50/60 dark:bg-gray-800 text-gray-700 dark:text-gray-300 border-indigo-100 dark:border-gray-700'
-                                        }`}
-                                    >
-                                        {language === 'bn' ? 'অটো (জেলা অনুযায়ী)' : 'Auto (District)'}
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={() => updateSelectedDayField({ isCustomSehri: true, sehriTime: currentSehriValue })}
-                                        className={`py-2 px-3 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
-                                            isCustomSehri
-                                                ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
-                                                : 'bg-indigo-50/60 dark:bg-gray-800 text-gray-700 dark:text-gray-300 border-indigo-100 dark:border-gray-700'
-                                        }`}
-                                    >
-                                        {language === 'bn' ? 'কাস্টম সময় দিন' : 'Set Custom Time'}
-                                    </button>
-                                </div>
-
-                                {isCustomSehri && (
-                                    <div className="flex items-center justify-between p-2.5 rounded-xl bg-indigo-50/80 dark:bg-indigo-950/30 border border-indigo-200/70 dark:border-indigo-800/50">
-                                        <span className="text-xs font-bold text-indigo-950 dark:text-indigo-200">
-                                            {language === 'bn' ? `${getBengaliOrdinal(selectedDay)} রমজানের সেহরি:` : `Day ${selectedDay} Sehri:`}
+                        {/* Scrollable Per-Day Editor Content */}
+                        <div className="flex-1 overflow-y-auto overscroll-contain px-4 py-3.5 no-scrollbar">
+                            <div className="max-w-lg mx-auto space-y-3.5">
+                                {/* Selected Day Summary Card (Clean English AM/PM isolated in font-sans) */}
+                                <div className="flex items-center justify-between gap-2 px-4 py-3 rounded-2xl bg-gradient-to-r from-emerald-600/12 via-teal-600/10 to-indigo-600/12 dark:from-emerald-950/40 dark:to-indigo-950/40 border border-emerald-500/20">
+                                    <div className="min-w-0 space-y-0.5">
+                                        <span className="text-base font-black text-emerald-950 dark:text-emerald-100 block leading-relaxed">
+                                            {language === 'bn'
+                                                ? `${getBengaliOrdinal(selectedDay)} রমজান • ${currentDayMeta.shortLabel}`
+                                                : `${getEnglishOrdinal(selectedDay)} Ramadan • ${currentDayMeta.shortLabel}`}
                                         </span>
-                                        <input
-                                            type="time"
-                                            value={currentSehriValue}
-                                            onChange={(e) => updateSelectedDayField({ isCustomSehri: true, sehriTime: e.target.value })}
-                                            className="bg-white dark:bg-gray-900 border border-indigo-300 dark:border-indigo-700 rounded-lg px-2.5 py-1.5 text-sm font-sans font-black tabular-nums text-gray-900 dark:text-white outline-none"
-                                        />
+                                        <p className="text-xs font-semibold text-gray-700 dark:text-gray-300 leading-relaxed">
+                                            {language === 'bn' ? 'অটো সময় — সেহরি: ' : 'Auto — Sehri: '}
+                                            <span className="ramadan-en-time font-semibold text-indigo-800 dark:text-indigo-300" dir="ltr">
+                                                {autoSehriStr}
+                                            </span>
+                                            {' | '}
+                                            {language === 'bn' ? 'ইফতার: ' : 'Iftar: '}
+                                            <span className="ramadan-en-time font-semibold text-orange-700 dark:text-amber-300" dir="ltr">
+                                                {autoIftarStr}
+                                            </span>
+                                        </p>
                                     </div>
-                                )}
+                                    {customDaysCount > 0 && (
+                                        <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-emerald-600 text-white shrink-0 leading-normal">
+                                            {language === 'bn' ? `${toBengaliNumber(customDaysCount)} দিন কাস্টম` : `${customDaysCount} custom`}
+                                        </span>
+                                    )}
+                                </div>
 
-                                {/* Sehri Reminder Timing Options */}
-                                <div className="space-y-2 pt-1 border-t border-gray-100 dark:border-gray-800">
-                                    <div className="flex items-center justify-between">
-                                        <span className="text-xs font-bold text-gray-700 dark:text-gray-300">
+                                {/* ================================================= */}
+                                {/* CARD 1: SEHRI CUSTOM TIMER FOR SELECTED DAY       */}
+                                {/* ================================================= */}
+                                <div className="p-4 rounded-3xl bg-white dark:bg-gray-900 border border-indigo-200/80 dark:border-indigo-800/50 border-t-4 border-t-indigo-600 shadow-md space-y-3">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <div className="flex items-center space-x-3 min-w-0">
+                                            <div className="w-11 h-11 rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 flex items-center justify-center border border-indigo-200/60 dark:border-indigo-800/60 shrink-0">
+                                                <SehriLanternColorIcon size={28} />
+                                            </div>
+                                            <div className="min-w-0">
+                                                <h3 className="text-base sm:text-lg font-black text-indigo-950 dark:text-indigo-100 leading-relaxed">
+                                                    {language === 'bn' ? 'সেহরির শেষ সময় ও রিমাইন্ডার' : 'Sehri Time & Reminder'}
+                                                </h3>
+                                                <p className="text-xs font-bold text-indigo-600 dark:text-indigo-300 leading-normal">
+                                                    <span className="ramadan-en-time" dir="ltr">{previewSehriTimeEn}</span>
+                                                    {' • '}
+                                                    <span>{isCustomSehri ? (language === 'bn' ? 'কাস্টম' : 'Custom') : (language === 'bn' ? 'অটো' : 'Auto')}</span>
+                                                </p>
+                                            </div>
+                                        </div>
+
+                                        {/* Sehri Reminder Toggle */}
+                                        <button
+                                            type="button"
+                                            onClick={() => handleAttemptToggleReminder('sehriReminderEnabled')}
+                                            style={{ fontFamily: 'inherit', touchAction: 'manipulation' }}
+                                            className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ${
+                                                isRamadanActive && draft.sehriReminderEnabled ? 'bg-indigo-600' : 'bg-gray-300 dark:bg-gray-700'
+                                            }`}
+                                            aria-label="Toggle Sehri Reminder"
+                                        >
+                                            <span
+                                                className={`pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow transition duration-200 ${
+                                                    isRamadanActive && draft.sehriReminderEnabled ? 'translate-x-5' : 'translate-x-0'
+                                                }`}
+                                            />
+                                        </button>
+                                    </div>
+
+                                    {/* Auto vs Custom for Selected Day */}
+                                    <div className="grid grid-cols-2 gap-2">
+                                        <button
+                                            type="button"
+                                            onClick={() => updateSelectedDayField({ isCustomSehri: false, sehriTime: autoSehriHHMM })}
+                                            style={{ fontFamily: 'inherit', touchAction: 'manipulation' }}
+                                            className={`py-2.5 px-3 rounded-xl text-xs font-bold border transition-all cursor-pointer leading-normal ${
+                                                !isCustomSehri
+                                                    ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                                                    : 'bg-indigo-50/60 dark:bg-gray-800 text-gray-700 dark:text-gray-300 border-indigo-100 dark:border-gray-700'
+                                            }`}
+                                        >
+                                            {language === 'bn' ? 'অটো (জেলা অনুযায়ী)' : 'Auto (District)'}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => updateSelectedDayField({ isCustomSehri: true, sehriTime: currentSehriValue })}
+                                            style={{ fontFamily: 'inherit', touchAction: 'manipulation' }}
+                                            className={`py-2.5 px-3 rounded-xl text-xs font-bold border transition-all cursor-pointer leading-normal ${
+                                                isCustomSehri
+                                                    ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                                                    : 'bg-indigo-50/60 dark:bg-gray-800 text-gray-700 dark:text-gray-300 border-indigo-100 dark:border-gray-700'
+                                            }`}
+                                        >
+                                            {language === 'bn' ? 'কাস্টম সময় দিন' : 'Set Custom Time'}
+                                        </button>
+                                    </div>
+
+                                    {isCustomSehri && (
+                                        <div className="flex items-center justify-between p-3 rounded-xl bg-indigo-50/80 dark:bg-indigo-950/30 border border-indigo-200/70 dark:border-indigo-800/50">
+                                            <span className="text-xs font-bold text-indigo-950 dark:text-indigo-200 leading-relaxed">
+                                                {language === 'bn' ? `${getBengaliOrdinal(selectedDay)} রমজানের সেহরি:` : `Day ${selectedDay} Sehri:`}
+                                            </span>
+                                            <input
+                                                type="time"
+                                                value={currentSehriValue}
+                                                onChange={(e) => updateSelectedDayField({ isCustomSehri: true, sehriTime: e.target.value })}
+                                                className="bg-white dark:bg-gray-900 border border-indigo-300 dark:border-indigo-700 rounded-lg px-2.5 py-1.5 text-sm font-sans font-black tabular-nums text-gray-900 dark:text-white outline-none"
+                                            />
+                                        </div>
+                                    )}
+
+                                    {/* Sehri Reminder Timing Options */}
+                                    <div className="space-y-2 pt-1.5 border-t border-gray-100 dark:border-gray-800">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <span className="text-xs font-bold text-gray-700 dark:text-gray-300 leading-relaxed">
+                                                {language === 'bn' ? 'রিমাইন্ডার সময় (মিনিট আগে):' : 'Notify Before (Min):'}
+                                            </span>
+                                            {!isRamadanActive && (
+                                                <span className="text-[10.5px] font-bold text-amber-800 dark:text-amber-300 bg-amber-100 dark:bg-amber-950/50 px-2.5 py-0.5 rounded-full leading-normal shrink-0">
+                                                    {language === 'bn' ? 'রমজানে চালু হবে' : 'Unlocks in Ramadan'}
+                                                </span>
+                                            )}
+                                        </div>
+                                        <div className="grid grid-cols-6 gap-1.5">
+                                            {SEHRI_PRESET_MINS.map((m) => (
+                                                <button
+                                                    key={m}
+                                                    type="button"
+                                                    onClick={() => {
+                                                        if (!isRamadanActive) { showPreRamadanBlockedPopup(); return; }
+                                                        setDraft((p) => ({ ...p, sehriReminderType: 'before', sehriMinutesBefore: m }));
+                                                    }}
+                                                    style={{
+                                                        fontFamily: GLOBAL_BN_FONT,
+                                                        letterSpacing: '0',
+                                                        fontFeatureSettings: 'normal',
+                                                        fontVariantNumeric: 'normal',
+                                                        touchAction: 'manipulation',
+                                                    }}
+                                                    className={`min-h-[36px] px-2 py-1.5 rounded-xl text-[13.5px] font-medium leading-[1.5] overflow-visible border cursor-pointer transition-all inline-flex items-center justify-center ${
+                                                        draft.sehriMinutesBefore === m
+                                                            ? 'bg-indigo-600 text-white border-indigo-600'
+                                                            : 'bg-gray-50 dark:bg-gray-800 text-gray-700 dark:text-gray-300 border-gray-200 dark:border-gray-700'
+                                                    }`}
+                                                >
+                                                    {language === 'bn' ? toBengaliNumber(m) : m}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
+
+                                    {/* Sehri Alarm Preview Box — Exact Live Timer Card Unicode Font + Isolated English Time */}
+                                    <div
+                                        style={{ fontFamily: GLOBAL_BN_FONT }}
+                                        className="p-3.5 rounded-2xl bg-indigo-50/75 dark:bg-indigo-950/35 border border-indigo-200/70 dark:border-indigo-800/50 space-y-1.5 overflow-visible"
+                                    >
+                                        <div className="flex items-start space-x-1.5 text-[13px] font-medium text-indigo-700 dark:text-indigo-300 leading-[1.6]">
+                                            <Bell size={14} className="shrink-0 mt-1" />
+                                            <span>সেহরির রিমাইন্ডার • হিসাবনামা</span>
+                                        </div>
+                                        <p
+                                            style={{ fontFamily: GLOBAL_BN_FONT, letterSpacing: '0', fontVariantNumeric: 'normal' }}
+                                            className="text-[13px] font-normal text-gray-700 dark:text-gray-300 leading-[1.7] overflow-visible"
+                                        >
+                                            সেহরির শেষ হতে আর {toBengaliNumber(draft.sehriMinutesBefore)} মিনিট বাকি (শেষ সময়:{' '}
+                                            <span className="ramadan-en-time font-semibold text-indigo-800 dark:text-indigo-200" dir="ltr">
+                                                {previewSehriTimeEn}
+                                            </span>
+                                            )। দ্রুত সেহরি সম্পন্ন করুন।
+                                        </p>
+                                    </div>
+                                </div>
+
+                                {/* ================================================= */}
+                                {/* CARD 2: IFTAR CUSTOM TIMER FOR SELECTED DAY       */}
+                                {/* ================================================= */}
+                                <div className="p-4 rounded-3xl bg-white dark:bg-gray-900 border border-amber-200/80 dark:border-amber-800/50 border-t-4 border-t-orange-500 shadow-md space-y-3">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <div className="flex items-center space-x-3 min-w-0">
+                                            <div className="w-11 h-11 rounded-2xl bg-amber-50 dark:bg-amber-950/60 flex items-center justify-center border border-amber-200/60 dark:border-amber-800/60 shrink-0">
+                                                <IftarSunsetColorIcon size={28} />
+                                            </div>
+                                            <div className="min-w-0">
+                                                <h3 className="text-base sm:text-lg font-black text-amber-950 dark:text-amber-100 leading-relaxed">
+                                                    {language === 'bn' ? 'ইফতারের সময় ও রিমাইন্ডার' : 'Iftar Time & Reminder'}
+                                                </h3>
+                                                <p className="text-xs font-bold text-orange-600 dark:text-amber-300 leading-normal">
+                                                    <span className="ramadan-en-time" dir="ltr">{previewIftarTimeEn}</span>
+                                                    {' • '}
+                                                    <span>{isCustomIftar ? (language === 'bn' ? 'কাস্টম' : 'Custom') : (language === 'bn' ? 'অটো' : 'Auto')}</span>
+                                                </p>
+                                            </div>
+                                        </div>
+
+                                        {/* Iftar Reminder Toggle */}
+                                        <button
+                                            type="button"
+                                            onClick={() => handleAttemptToggleReminder('iftarReminderEnabled')}
+                                            style={{ fontFamily: 'inherit', touchAction: 'manipulation' }}
+                                            className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ${
+                                                isRamadanActive && draft.iftarReminderEnabled ? 'bg-orange-500' : 'bg-gray-300 dark:bg-gray-700'
+                                            }`}
+                                            aria-label="Toggle Iftar Reminder"
+                                        >
+                                            <span
+                                                className={`pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow transition duration-200 ${
+                                                    isRamadanActive && draft.iftarReminderEnabled ? 'translate-x-5' : 'translate-x-0'
+                                                }`}
+                                            />
+                                        </button>
+                                    </div>
+
+                                    {/* Auto vs Custom for Selected Day */}
+                                    <div className="grid grid-cols-2 gap-2">
+                                        <button
+                                            type="button"
+                                            onClick={() => updateSelectedDayField({ isCustomIftar: false, iftarTime: autoIftarHHMM })}
+                                            style={{ fontFamily: 'inherit', touchAction: 'manipulation' }}
+                                            className={`py-2.5 px-3 rounded-xl text-xs font-bold border transition-all cursor-pointer leading-normal ${
+                                                !isCustomIftar
+                                                    ? 'bg-orange-500 text-white border-orange-500 shadow-xs'
+                                                    : 'bg-amber-50/60 dark:bg-gray-800 text-gray-700 dark:text-gray-300 border-amber-100 dark:border-gray-700'
+                                            }`}
+                                        >
+                                            {language === 'bn' ? 'অটো (জেলা অনুযায়ী)' : 'Auto (District)'}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => updateSelectedDayField({ isCustomIftar: true, iftarTime: currentIftarValue })}
+                                            style={{ fontFamily: 'inherit', touchAction: 'manipulation' }}
+                                            className={`py-2.5 px-3 rounded-xl text-xs font-bold border transition-all cursor-pointer leading-normal ${
+                                                isCustomIftar
+                                                    ? 'bg-orange-500 text-white border-orange-500 shadow-xs'
+                                                    : 'bg-amber-50/60 dark:bg-gray-800 text-gray-700 dark:text-gray-300 border-amber-100 dark:border-gray-700'
+                                            }`}
+                                        >
+                                            {language === 'bn' ? 'কাস্টম সময় দিন' : 'Set Custom Time'}
+                                        </button>
+                                    </div>
+
+                                    {isCustomIftar && (
+                                        <div className="flex items-center justify-between p-3 rounded-xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200/70 dark:border-amber-800/50">
+                                            <span className="text-xs font-bold text-amber-950 dark:text-amber-200 leading-relaxed">
+                                                {language === 'bn' ? `${getBengaliOrdinal(selectedDay)} রমজানের ইফতার:` : `Day ${selectedDay} Iftar:`}
+                                            </span>
+                                            <input
+                                                type="time"
+                                                value={currentIftarValue}
+                                                onChange={(e) => updateSelectedDayField({ isCustomIftar: true, iftarTime: e.target.value })}
+                                                className="bg-white dark:bg-gray-900 border border-amber-300 dark:border-amber-700 rounded-lg px-2.5 py-1.5 text-sm font-sans font-black tabular-nums text-gray-900 dark:text-white outline-none"
+                                            />
+                                        </div>
+                                    )}
+
+                                    {/* Iftar Reminder Timing Options */}
+                                    <div className="space-y-2 pt-1.5 border-t border-gray-100 dark:border-gray-800">
+                                        <span className="text-xs font-bold text-gray-700 dark:text-gray-300 block leading-relaxed">
                                             {language === 'bn' ? 'রিমাইন্ডার সময় (মিনিট আগে):' : 'Notify Before (Min):'}
                                         </span>
-                                        {!isRamadanActive && (
-                                            <span className="text-[10px] font-bold text-amber-700 dark:text-amber-300 bg-amber-100 dark:bg-amber-950/50 px-2 py-0.5 rounded-full">
-                                                {language === 'bn' ? 'রমজানে চালু হবে' : 'Unlocks in Ramadan'}
+                                        <div className="grid grid-cols-4 gap-2">
+                                            {IFTAR_PRESET_MINS.map((m) => (
+                                                <button
+                                                    key={m}
+                                                    type="button"
+                                                    onClick={() => {
+                                                        if (!isRamadanActive) { showPreRamadanBlockedPopup(); return; }
+                                                        setDraft((p) => ({ ...p, iftarReminderType: 'before', iftarMinutesBefore: m }));
+                                                    }}
+                                                    style={{
+                                                        fontFamily: GLOBAL_BN_FONT,
+                                                        letterSpacing: '0',
+                                                        fontFeatureSettings: 'normal',
+                                                        fontVariantNumeric: 'normal',
+                                                        touchAction: 'manipulation',
+                                                    }}
+                                                    className={`min-h-[36px] px-2.5 py-1.5 rounded-xl text-[13.5px] font-medium leading-[1.5] overflow-visible border cursor-pointer transition-all inline-flex items-center justify-center whitespace-nowrap ${
+                                                        draft.iftarMinutesBefore === m
+                                                            ? 'bg-orange-500 text-white border-orange-500'
+                                                            : 'bg-gray-50 dark:bg-gray-800 text-gray-700 dark:text-gray-300 border-gray-200 dark:border-gray-700'
+                                                    }`}
+                                                >
+                                                    {language === 'bn' ? `${toBengaliNumber(m)} মি.` : `${m}m`}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
+
+                                    {/* Iftar Alarm Preview Box — Exact Live Timer Card Unicode Font + Isolated English Time */}
+                                    <div
+                                        style={{ fontFamily: GLOBAL_BN_FONT }}
+                                        className="p-3.5 rounded-2xl bg-amber-50/75 dark:bg-amber-950/35 border border-amber-200/70 dark:border-amber-800/50 space-y-1.5 overflow-visible"
+                                    >
+                                        <div className="flex items-start space-x-1.5 text-[13px] font-medium text-orange-700 dark:text-amber-300 leading-[1.6]">
+                                            <Bell size={14} className="shrink-0 mt-1" />
+                                            <span>ইফতারের রিমাইন্ডার • হিসাবনামা</span>
+                                        </div>
+                                        <p
+                                            style={{ fontFamily: GLOBAL_BN_FONT, letterSpacing: '0', fontVariantNumeric: 'normal' }}
+                                            className="text-[13px] font-normal text-gray-700 dark:text-gray-300 leading-[1.7] overflow-visible"
+                                        >
+                                            ইফতারের আর {toBengaliNumber(draft.iftarMinutesBefore)} মিনিট বাকি (ইফতার:{' '}
+                                            <span className="ramadan-en-time font-semibold text-orange-800 dark:text-amber-200" dir="ltr">
+                                                {previewIftarTimeEn}
                                             </span>
-                                        )}
-                                    </div>
-                                    <div className="grid grid-cols-6 gap-1.5">
-                                        {SEHRI_PRESET_MINS.map((m) => (
-                                            <button
-                                                key={m}
-                                                type="button"
-                                                onClick={() => {
-                                                    if (!isRamadanActive) { onShowRamadanWarning(); return; }
-                                                    setDraft((p) => ({ ...p, sehriReminderType: 'before', sehriMinutesBefore: m }));
-                                                }}
-                                                className={`py-1.5 rounded-xl text-xs font-bold border cursor-pointer transition-all ${
-                                                    draft.sehriMinutesBefore === m
-                                                        ? 'bg-indigo-600 text-white border-indigo-600'
-                                                        : 'bg-gray-50 dark:bg-gray-800 text-gray-700 dark:text-gray-300 border-gray-200 dark:border-gray-700'
-                                                }`}
-                                            >
-                                                {language === 'bn' ? toBengaliNumber(m) : m}
-                                            </button>
-                                        ))}
+                                            )। ইফতার ও দোয়ার প্রস্তুতি নিন।
+                                        </p>
                                     </div>
                                 </div>
 
-                                {/* Live Preview */}
-                                <div className="p-2.5 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/35 border border-indigo-200/70 dark:border-indigo-800/50 space-y-0.5">
-                                    <div className="flex items-center space-x-1.5 text-[11px] font-bold text-indigo-700 dark:text-indigo-300">
-                                        <Bell size={12} />
-                                        <span>{preview.sehriPreTitle}</span>
-                                    </div>
-                                    <p className="text-xs font-medium text-gray-700 dark:text-gray-300 leading-relaxed">
-                                        {preview.sehriPreBody}
-                                    </p>
-                                </div>
-                            </div>
-
-                            {/* ================================================= */}
-                            {/* CARD 2: IFTAR CUSTOM TIMER FOR SELECTED DAY       */}
-                            {/* ================================================= */}
-                            <div className="p-4 rounded-3xl bg-white dark:bg-gray-900 border border-amber-200/80 dark:border-amber-800/50 border-t-4 border-t-orange-500 shadow-md space-y-3">
-                                <div className="flex items-center justify-between">
-                                    <div className="flex items-center space-x-3">
-                                        <div className="w-11 h-11 rounded-2xl bg-amber-50 dark:bg-amber-950/60 flex items-center justify-center border border-amber-200/60 dark:border-amber-800/60 shrink-0">
-                                            <IftarSunsetColorIcon size={28} />
-                                        </div>
-                                        <div>
-                                            <h3 className="text-lg font-bold text-amber-950 dark:text-amber-100 leading-tight">
-                                                {language === 'bn' ? 'ইফতারের সময় ও রিমাইন্ডার' : 'Iftar Time & Reminder'}
-                                            </h3>
-                                            <p className="text-xs font-semibold text-orange-600 dark:text-amber-300 font-sans tabular-nums">
-                                                {preview.iftarTimeStr} {isCustomIftar ? (language === 'bn' ? '• কাস্টম' : '• Custom') : (language === 'bn' ? '• অটো' : '• Auto')}
-                                            </p>
-                                        </div>
-                                    </div>
-
-                                    {/* Iftar Reminder Toggle (Locked before Ramadan -> Warning Modal) */}
-                                    <button
-                                        type="button"
-                                        onClick={() => handleAttemptToggleReminder('iftarReminderEnabled')}
-                                        style={{ touchAction: 'manipulation' }}
-                                        className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ${
-                                            isRamadanActive && draft.iftarReminderEnabled ? 'bg-orange-500' : 'bg-gray-300 dark:bg-gray-700'
-                                        }`}
-                                        aria-label="Toggle Iftar Reminder"
-                                    >
-                                        <span
-                                            className={`pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow transition duration-200 ${
-                                                isRamadanActive && draft.iftarReminderEnabled ? 'translate-x-5' : 'translate-x-0'
-                                            }`}
-                                        />
-                                    </button>
-                                </div>
-
-                                {/* Auto vs Custom for Selected Day */}
-                                <div className="grid grid-cols-2 gap-2">
-                                    <button
-                                        type="button"
-                                        onClick={() => updateSelectedDayField({ isCustomIftar: false, iftarTime: autoIftarHHMM })}
-                                        className={`py-2 px-3 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
-                                            !isCustomIftar
-                                                ? 'bg-orange-500 text-white border-orange-500 shadow-xs'
-                                                : 'bg-amber-50/60 dark:bg-gray-800 text-gray-700 dark:text-gray-300 border-amber-100 dark:border-gray-700'
-                                        }`}
-                                    >
-                                        {language === 'bn' ? 'অটো (জেলা অনুযায়ী)' : 'Auto (District)'}
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={() => updateSelectedDayField({ isCustomIftar: true, iftarTime: currentIftarValue })}
-                                        className={`py-2 px-3 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
-                                            isCustomIftar
-                                                ? 'bg-orange-500 text-white border-orange-500 shadow-xs'
-                                                : 'bg-amber-50/60 dark:bg-gray-800 text-gray-700 dark:text-gray-300 border-amber-100 dark:border-gray-700'
-                                        }`}
-                                    >
-                                        {language === 'bn' ? 'কাস্টম সময় দিন' : 'Set Custom Time'}
-                                    </button>
-                                </div>
-
-                                {isCustomIftar && (
-                                    <div className="flex items-center justify-between p-2.5 rounded-xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200/70 dark:border-amber-800/50">
-                                        <span className="text-xs font-bold text-amber-950 dark:text-amber-200">
-                                            {language === 'bn' ? `${getBengaliOrdinal(selectedDay)} রমজানের ইফতার:` : `Day ${selectedDay} Iftar:`}
-                                        </span>
-                                        <input
-                                            type="time"
-                                            value={currentIftarValue}
-                                            onChange={(e) => updateSelectedDayField({ isCustomIftar: true, iftarTime: e.target.value })}
-                                            className="bg-white dark:bg-gray-900 border border-amber-300 dark:border-amber-700 rounded-lg px-2.5 py-1.5 text-sm font-sans font-black tabular-nums text-gray-900 dark:text-white outline-none"
-                                        />
+                                {/* Secondary Reset All Option */}
+                                {customDaysCount > 0 && (
+                                    <div className="text-center pt-1 pb-2">
+                                        <button
+                                            type="button"
+                                            onClick={handleResetAllDays}
+                                            style={{ fontFamily: 'inherit', touchAction: 'manipulation' }}
+                                            className="text-xs font-bold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer leading-relaxed"
+                                        >
+                                            {language === 'bn' ? 'সব দিন অটো রিসেট করুন' : 'Reset all days to auto'}
+                                        </button>
                                     </div>
                                 )}
-
-                                {/* Iftar Reminder Timing Options */}
-                                <div className="space-y-2 pt-1 border-t border-gray-100 dark:border-gray-800">
-                                    <span className="text-xs font-bold text-gray-700 dark:text-gray-300 block">
-                                        {language === 'bn' ? 'রিমাইন্ডার সময় (মিনিট আগে):' : 'Notify Before (Min):'}
-                                    </span>
-                                    <div className="grid grid-cols-4 gap-2">
-                                        {IFTAR_PRESET_MINS.map((m) => (
-                                            <button
-                                                key={m}
-                                                type="button"
-                                                onClick={() => {
-                                                    if (!isRamadanActive) { onShowRamadanWarning(); return; }
-                                                    setDraft((p) => ({ ...p, iftarReminderType: 'before', iftarMinutesBefore: m }));
-                                                }}
-                                                className={`py-1.5 rounded-xl text-xs font-bold border cursor-pointer transition-all ${
-                                                    draft.iftarMinutesBefore === m
-                                                        ? 'bg-orange-500 text-white border-orange-500'
-                                                        : 'bg-gray-50 dark:bg-gray-800 text-gray-700 dark:text-gray-300 border-gray-200 dark:border-gray-700'
-                                                }`}
-                                            >
-                                                {language === 'bn' ? `${toBengaliNumber(m)} মি.` : `${m}m`}
-                                            </button>
-                                        ))}
-                                    </div>
-                                </div>
-
-                                {/* Live Preview */}
-                                <div className="p-2.5 rounded-2xl bg-amber-50/75 dark:bg-amber-950/35 border border-amber-200/70 dark:border-amber-800/50 space-y-0.5">
-                                    <div className="flex items-center space-x-1.5 text-[11px] font-bold text-orange-700 dark:text-amber-300">
-                                        <Bell size={12} />
-                                        <span>{preview.iftarPreTitle}</span>
-                                    </div>
-                                    <p className="text-xs font-medium text-gray-700 dark:text-gray-300 leading-relaxed">
-                                        {preview.iftarPreBody}
-                                    </p>
-                                </div>
                             </div>
-
-                            {/* Secondary Reset All Option */}
-                            {customDaysCount > 0 && (
-                                <div className="text-center pt-1 pb-2">
-                                    <button
-                                        type="button"
-                                        onClick={handleResetAllDays}
-                                        className="text-xs font-bold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
-                                    >
-                                        {language === 'bn' ? 'সব দিন অটো রিসেট করুন' : 'Reset all days to auto'}
-                                    </button>
-                                </div>
-                            )}
                         </div>
-                    </div>
 
-                    {/* Sticky Bottom Action Bar */}
-                    <div
-                        style={{ paddingBottom: 'max(env(safe-area-inset-bottom, 0px), 14px)' }}
-                        className="w-full px-4 pt-3 bg-white/95 dark:bg-gray-900/95 backdrop-blur-md border-t border-gray-200/80 dark:border-gray-800 shrink-0"
-                    >
-                        <div className="max-w-lg mx-auto grid grid-cols-2 gap-3">
-                            <button
-                                type="button"
-                                onClick={handleResetCurrentDay}
-                                style={{ touchAction: 'manipulation' }}
-                                className="py-3.5 px-3 rounded-2xl bg-gray-100 hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 font-bold text-sm flex items-center justify-center space-x-1.5 transition-transform active:scale-95 cursor-pointer border border-gray-200 dark:border-gray-700"
-                            >
-                                <RotateCcw size={15} />
-                                <span>{language === 'bn' ? 'এই দিন অটো রিসেট' : 'Reset This Day'}</span>
-                            </button>
-                            <button
-                                type="button"
-                                onClick={handleSaveCurrentDay}
-                                style={{ touchAction: 'manipulation' }}
-                                className="py-3.5 px-3 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-sm flex items-center justify-center space-x-1.5 shadow-lg shadow-emerald-600/30 active:scale-95 transition-transform cursor-pointer"
-                            >
-                                <Save size={15} />
-                                <span>{language === 'bn' ? 'এই দিনের সময় সংরক্ষণ করুন' : 'Save Day Times'}</span>
-                            </button>
+                        {/* Sticky Bottom Action Bar */}
+                        <div
+                            style={{ paddingBottom: 'max(env(safe-area-inset-bottom, 0px), 14px)' }}
+                            className="w-full px-4 pt-3 bg-white/95 dark:bg-gray-900/95 backdrop-blur-md border-t border-gray-200/80 dark:border-gray-800 shrink-0"
+                        >
+                            <div className="max-w-lg mx-auto grid grid-cols-2 gap-3">
+                                <button
+                                    type="button"
+                                    onClick={handleResetCurrentDay}
+                                    style={{ fontFamily: 'inherit', touchAction: 'manipulation' }}
+                                    className="py-3.5 px-3 rounded-2xl bg-gray-100 hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 font-bold text-sm flex items-center justify-center space-x-1.5 transition-transform active:scale-95 cursor-pointer border border-gray-200 dark:border-gray-700 leading-normal"
+                                >
+                                    <RotateCcw size={15} />
+                                    <span>{language === 'bn' ? 'এই দিন অটো রিসেট' : 'Reset This Day'}</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={handleSaveCurrentDay}
+                                    style={{ fontFamily: 'inherit', touchAction: 'manipulation' }}
+                                    className="py-3.5 px-3 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-sm flex items-center justify-center space-x-1.5 shadow-lg shadow-emerald-600/30 active:scale-95 transition-transform cursor-pointer leading-normal"
+                                >
+                                    <Save size={15} />
+                                    <span>{language === 'bn' ? 'এই দিনের সময় সংরক্ষণ করুন' : 'Save Day Times'}</span>
+                                </button>
+                            </div>
                         </div>
-                    </div>
-                </motion.div>
-            )}
-        </AnimatePresence>,
+                    </motion.div>
+                )}
+            </AnimatePresence>
+
+            {/* Unified Global Popup for ALL Warnings, Save Confirmations & Reset Confirmations */}
+            <RamadanGlobalPopup
+                isOpen={popupState.isOpen}
+                variant={popupState.variant}
+                title={popupState.title}
+                message={popupState.message}
+                language={language}
+                onClose={closeGlobalPopup}
+            />
+        </>,
         document.body
     );
 };

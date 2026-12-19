@@ -12,7 +12,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 const Settings = ({ setActiveTab }) => {
     const { language, setLanguage, theme, setTheme } = useContext(AppContext);
     const [notificationsEnabled, setNotificationsEnabled] = useState(false);
-    const [appVersion] = useState('2.7.5');
+    const [appVersion] = useState('2.7.6');
     const cardRef = useRef(null);
     const [isDownloading, setIsDownloading] = useState(false);
     const [testNotifToast, setTestNotifToast] = useState(false);

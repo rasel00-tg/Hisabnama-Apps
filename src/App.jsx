@@ -16,11 +16,17 @@ import { schedulePrayerNotifications } from './utils/notificationService';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { Geolocation } from '@capacitor/geolocation';
 import { Capacitor } from '@capacitor/core';
+import { App as CapacitorApp } from '@capacitor/app';
 import { Browser } from '@capacitor/browser';
 import { Share } from '@capacitor/share';
 import ErrorBoundary from './components/ErrorBoundary';
 import ForceUpdateModal from './components/ForceUpdateModal';
-import { CURRENT_APP_VERSION, isVersionLower, fetchRemoteMinVersion } from './utils/versionService';
+import { CURRENT_APP_VERSION } from './utils/versionService';
+import {
+  isNativeAndroid,
+  checkAndPerformPlayStoreForceUpdate,
+  triggerPlayStoreManualUpdate,
+} from './utils/playStoreUpdateService';
 import { Globe, Sun, Moon, HelpCircle, ShieldCheck, X as CloseIcon, ChevronRight, Star, MessageSquare, Share2, Check } from 'lucide-react';
 
 function App() {
@@ -99,32 +105,64 @@ function App() {
     };
   }, []);
 
-  // Lightweight Force Update Check
+  // Direct Google Play Store In-App Force Update (IMMEDIATE mode, Zero Firebase)
+  // Runs strictly on Native Android on launch AND every time the app resumes from background.
   useEffect(() => {
-    let isMounted = true;
-    const checkVersion = async () => {
-      try {
-        const config = await fetchRemoteMinVersion();
-        if (!isMounted || !config) return;
+    if (!isNativeAndroid()) return;
 
-        if (config.minSupportedVersion && isVersionLower(CURRENT_APP_VERSION, config.minSupportedVersion)) {
+    let isMounted = true;
+    let isChecking = false;
+    let appStateListener = null;
+
+    const runPlayStoreUpdateCheck = async () => {
+      if (isChecking || !isMounted) return;
+      isChecking = true;
+      try {
+        const result = await checkAndPerformPlayStoreForceUpdate();
+        if (!isMounted) return;
+
+        if (result.status === 'blocked') {
           setForceUpdateInfo({
-            minSupportedVersion: config.minSupportedVersion,
+            minSupportedVersion: result.updateInfo?.availableVersionName || null,
           });
+        } else if (result.status === 'updated' || result.status === 'none') {
+          setForceUpdateInfo(null);
         }
       } catch (err) {
-        console.warn('App version check failed silently:', err);
+        console.warn('Direct Play Store update check error:', err);
+      } finally {
+        isChecking = false;
       }
     };
 
-    checkVersion();
-    const interval = setInterval(checkVersion, 1000 * 60 * 60); // Periodic check every 1 hr
+    // 1. Check immediately on app startup
+    runPlayStoreUpdateCheck();
+
+    // 2. Re-check every time user returns from background / Play Store
+    CapacitorApp.addListener('appStateChange', ({ isActive }) => {
+      if (isActive) {
+        runPlayStoreUpdateCheck();
+      }
+    })
+      .then((handle) => {
+        appStateListener = handle;
+      })
+      .catch(() => {});
 
     return () => {
       isMounted = false;
-      clearInterval(interval);
+      if (appStateListener && typeof appStateListener.remove === 'function') {
+        appStateListener.remove().catch(() => {});
+      }
     };
   }, []);
+
+  const handleManualForceUpdate = async () => {
+    const res = await triggerPlayStoreManualUpdate();
+    if (res?.updated) {
+      setForceUpdateInfo(null);
+    }
+  };
 
   const handleRateApp = async () => {
     setShowDrawer(false);
@@ -196,10 +234,10 @@ function App() {
   return (
     <ErrorBoundary>
       <AppContext.Provider value={{ language, setLanguage, theme, setTheme }}>
-        <div className={`min-h-screen safe-top safe-bottom transition-colors duration-300 ${theme === 'dark' ? 'bg-gray-900 text-white' : 'bg-emerald-50 text-gray-900'}`}>
+        <div className={`min-h-screen min-h-[100dvh] ${isFullscreenTab ? '' : 'safe-top'} transition-colors duration-300 ${theme === 'dark' ? 'bg-gray-900 text-white' : 'bg-emerald-50 text-gray-900'}`}>
           {!isFullscreenTab && <Header activeTab={activeTab} />}
           
-          <main className={`w-full max-w-2xl mx-auto ${activeTab === 'cash' || activeTab === 'amar_hisab' || activeTab === 'age' || activeTab === 'islamic' || activeTab === 'support' ? 'px-0 pb-20' : 'px-3 sm:px-4 pb-24'} ${isFullscreenTab ? 'pt-0' : 'pt-[calc(max(env(safe-area-inset-top,0px),8px)+3.6rem)] pb-24'} overflow-x-hidden min-h-[calc(100vh-theme(spacing.20))]`}>
+          <main style={{ overflowX: 'clip' }} className={`w-full max-w-2xl mx-auto ${activeTab === 'cash' || activeTab === 'amar_hisab' || activeTab === 'age' || activeTab === 'islamic' || activeTab === 'support' ? 'px-0 pb-20' : 'px-3 sm:px-4 pb-24'} ${isFullscreenTab ? 'pt-0' : 'pt-[calc(max(env(safe-area-inset-top,0px),8px)+3.6rem)] pb-24'} min-h-[calc(100dvh-theme(spacing.20))]`}>
           <AnimatePresence mode="wait">
             <motion.div
               key={activeTab}
@@ -418,9 +456,12 @@ function App() {
           document.body
         )}
 
-        {/* Blocking Force Update Dialog */}
+        {/* Blocking Force Update Dialog (Direct Play Store Anti-Bypass Lock) */}
         {forceUpdateInfo && (
-          <ForceUpdateModal minSupportedVersion={forceUpdateInfo.minSupportedVersion} />
+          <ForceUpdateModal
+            minSupportedVersion={forceUpdateInfo.minSupportedVersion}
+            onUpdateNow={handleManualForceUpdate}
+          />
         )}
       </div>
     </AppContext.Provider>

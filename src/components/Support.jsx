@@ -272,7 +272,7 @@ const Support = () => {
             message: trimmedMessage,
             time: currentTime,
             app_name: 'হিসাবনামা (Hisabnama)',
-            app_version: '2.7.5'
+            app_version: '2.7.6'
         };
 
         try {
@@ -312,7 +312,7 @@ const Support = () => {
                         rating: ratingText,
                         message: trimmedMessage,
                         submitted_at: currentTime,
-                        app_version: '2.7.5'
+                        app_version: '2.7.6'
                     })
                 });
 
@@ -539,7 +539,7 @@ const Support = () => {
                 <div className="inline-flex items-center space-x-1.5 px-3 py-0.5 rounded-full bg-gray-100 dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700">
                     <ShieldCheck size={12} className="text-emerald-500" />
                     <span className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-                        {t.version} v{language === 'bn' ? toBengaliNumber('2.7.5') : '2.7.5'}
+                        {t.version} v{language === 'bn' ? toBengaliNumber('2.7.6') : '2.7.6'}
                     </span>
                 </div>
                 <p className="text-[9px] text-gray-400 dark:text-gray-500 mt-1 font-semibold uppercase tracking-widest">

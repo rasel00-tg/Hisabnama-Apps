@@ -1,4 +1,4 @@
-import React, { useState, useContext, useMemo, useCallback, memo } from 'react';
+import React, { useState, useEffect, useContext, useMemo, useCallback, memo } from 'react';
 import { createPortal } from 'react-dom';
 import { 
     Equal, Plus, Minus, X, RotateCcw, Percent, Calculator as CalcIcon, 
@@ -10,7 +10,7 @@ import {
     AlertTriangle
 } from 'lucide-react';
 import { AppContext } from '../context/AppContext';
-import { toBengaliNumber } from '../utils/bengaliUtils';
+import { toBengaliNumber, BENGALI_MONTHS } from '../utils/bengaliUtils';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Haptics, ImpactStyle } from '@capacitor/haptics';
 import {
@@ -60,6 +60,170 @@ const HubToolCard = memo(({ item, language, onSelect }) => {
                 {item.subtitle}
             </span>
         </button>
+    );
+});
+
+const RECEIPT_BN_FONT = "'CleanBengaliDigits', 'AlinurTatsamaNoDigits', 'Hind Siliguri', 'Noto Sans Bengali', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+const EN_MONTHS_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+// Deterministic clean receipt date & time formatter (isolates AM/PM so Bengali font never garbles it)
+const formatReceiptDateTimeParts = (receipt, lang) => {
+    if (!receipt || typeof receipt !== 'object') {
+        return { dateStr: '', timeDigits: '', period: '' };
+    }
+    try {
+        const ts = receipt.timestamp || (typeof receipt.id === 'number' && receipt.id > 1000000000000 ? receipt.id : null);
+        if (ts) {
+            const d = new Date(ts);
+            if (!isNaN(d.getTime())) {
+                const h24 = d.getHours();
+                const period = h24 >= 12 ? 'PM' : 'AM';
+                const h12 = String(h24 % 12 || 12).padStart(2, '0');
+                const mins = String(d.getMinutes()).padStart(2, '0');
+                if (lang === 'bn') {
+                    return {
+                        dateStr: `${toBengaliNumber(d.getDate())} ${BENGALI_MONTHS[d.getMonth()] || ''} ${toBengaliNumber(d.getFullYear())}`,
+                        timeDigits: `${toBengaliNumber(h12)}:${toBengaliNumber(mins)}`,
+                        period,
+                    };
+                }
+                return {
+                    dateStr: `${d.getDate()} ${EN_MONTHS_LONG[d.getMonth()] || ''} ${d.getFullYear()}`,
+                    timeDigits: `${h12}:${mins}`,
+                    period,
+                };
+            }
+        }
+    } catch (_) {}
+    const rawTime = String(receipt.time || '');
+    const periodMatch = rawTime.match(/\b(AM|PM)\b/i);
+    const period = periodMatch ? periodMatch[1].toUpperCase() : '';
+    const cleanedTime = rawTime.replace(/\b(AM|PM)\b/gi, '').trim();
+    return {
+        dateStr: String(receipt.date || ''),
+        timeDigits: cleanedTime,
+        period,
+    };
+};
+
+// Memoized Receipt History Card for 60fps scrolling & zero-delay taps
+const ReceiptHistoryCard = memo(({ receipt, isExpanded, language, onToggle, onDelete, onGoToCalculator }) => {
+    const dt = useMemo(() => formatReceiptDateTimeParts(receipt, language), [receipt, language]);
+
+    return (
+        <div
+            onClick={() => onToggle(receipt.id)}
+            style={{
+                contentVisibility: 'auto',
+                containIntrinsicSize: '116px',
+                touchAction: 'manipulation',
+                WebkitTapHighlightColor: 'transparent',
+                fontFamily: RECEIPT_BN_FONT,
+            }}
+            className={`w-full p-4 rounded-3xl bg-white dark:bg-gray-900 border transition-colors duration-150 cursor-pointer space-y-2 relative overflow-visible shadow-sm ${
+                isExpanded
+                    ? 'border-emerald-500/60 dark:border-emerald-500/60 ring-1 ring-emerald-500/25'
+                    : 'border-gray-200 dark:border-gray-800 hover:border-emerald-300 dark:hover:border-emerald-700'
+            }`}
+        >
+            {/* Collapsed Header */}
+            <div className="flex items-center justify-between gap-2">
+                <div className="flex-1 pr-1 min-w-0">
+                    <div className="flex items-center space-x-1.5 mb-1">
+                        <span className="text-[10.5px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/60 inline-block leading-[1.45] overflow-visible">
+                            {receipt.calculatorName}
+                        </span>
+                    </div>
+                    <h3 className="text-base font-bold text-gray-900 dark:text-white leading-[1.5] truncate overflow-visible">
+                        {receipt.title}
+                    </h3>
+                    <div
+                        style={{ fontFamily: RECEIPT_BN_FONT, letterSpacing: '0', fontVariantNumeric: 'normal' }}
+                        className="text-[12px] text-gray-500 dark:text-gray-400 font-medium mt-0.5 flex flex-wrap items-center gap-x-1.5 leading-[1.6] overflow-visible"
+                    >
+                        <Clock size={12} className="shrink-0 text-emerald-600 dark:text-emerald-400" />
+                        <span className="leading-[1.6] overflow-visible">{dt.dateStr}</span>
+                        <span className="opacity-60">•</span>
+                        <span className="inline-flex items-center gap-1 leading-[1.6] overflow-visible">
+                            <span>{dt.timeDigits}</span>
+                            {dt.period && (
+                                <span className="font-sans text-[11px] font-semibold text-gray-500 dark:text-gray-400" dir="ltr">
+                                    {dt.period}
+                                </span>
+                            )}
+                        </span>
+                    </div>
+                </div>
+
+                <div className="flex items-center space-x-1 shrink-0">
+                    <button
+                        type="button"
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            onDelete(receipt);
+                        }}
+                        style={{ touchAction: 'manipulation', transition: 'transform 75ms ease-out' }}
+                        className="p-2 text-gray-400 hover:text-rose-600 dark:hover:text-rose-400 rounded-xl hover:bg-rose-50 dark:hover:bg-rose-950/30 cursor-pointer active:scale-90"
+                        title="মুছে ফেলুন"
+                    >
+                        <Trash2 size={16} />
+                    </button>
+                    <div
+                        className="p-1.5 text-emerald-600 dark:text-emerald-400 transition-transform duration-150"
+                        style={{ transform: isExpanded ? 'rotate(180deg)' : 'rotate(0deg)' }}
+                    >
+                        <ChevronDown size={18} />
+                    </div>
+                </div>
+            </div>
+
+            {/* Expanded Breakdown */}
+            <AnimatePresence>
+                {isExpanded && (
+                    <motion.div
+                        initial={{ opacity: 0, height: 0 }}
+                        animate={{ opacity: 1, height: 'auto' }}
+                        exit={{ opacity: 0, height: 0 }}
+                        transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                        className="pt-2 border-t border-gray-100 dark:border-gray-800 space-y-2.5 overflow-hidden"
+                    >
+                        {receipt.highlight && (
+                            <div className="p-3 rounded-2xl bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-700 text-white flex justify-between items-center text-xs shadow-sm">
+                                <span className="font-bold text-emerald-50 leading-[1.5] overflow-visible">{receipt.highlight.label}:</span>
+                                <span className="font-black text-base text-white leading-[1.4] overflow-visible">{receipt.highlight.value}</span>
+                            </div>
+                        )}
+
+                        {receipt.details && receipt.details.length > 0 && (
+                            <div className="grid grid-cols-2 gap-1.5 text-xs">
+                                {receipt.details.map((detail, idx) => (
+                                    <div key={idx} className="flex justify-between items-center p-2 rounded-xl bg-gray-50 dark:bg-gray-800/60 text-gray-600 dark:text-gray-300 border border-gray-100/80 dark:border-gray-800/50">
+                                        <span className="text-[11px] text-gray-500 leading-[1.5] overflow-visible">{detail.label}:</span>
+                                        <span className="font-bold text-gray-900 dark:text-white leading-[1.5] overflow-visible">{detail.value}</span>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+
+                        <div className="flex items-center justify-between text-[11.5px] text-gray-500 dark:text-gray-400 font-medium pt-1 leading-[1.5] overflow-visible">
+                            <span>{getTimeAgo(receipt.timestamp, language)}</span>
+                            <button
+                                type="button"
+                                onClick={(e) => {
+                                    e.stopPropagation();
+                                    onGoToCalculator(receipt.calculatorType || 'hub');
+                                }}
+                                style={{ touchAction: 'manipulation', transition: 'transform 75ms ease-out' }}
+                                className="text-xs font-bold text-emerald-600 dark:text-emerald-400 hover:underline inline-flex items-center space-x-1 cursor-pointer active:scale-95 leading-[1.5] overflow-visible"
+                            >
+                                <span>{language === 'bn' ? 'ক্যালকুলেটরে যান' : 'Go to Calculator'}</span>
+                                <ArrowRight size={12} />
+                            </button>
+                        </div>
+                    </motion.div>
+                )}
+            </AnimatePresence>
+        </div>
     );
 });
 
@@ -143,6 +307,17 @@ const AmarHisab = ({ onBack }) => {
     // Delete Confirmation Dialog & Toast States
     const [deleteTarget, setDeleteTarget] = useState(null); // null | { type: 'single', id, title } | { type: 'scoped', calcType, name } | { type: 'all' } | { type: 'general_all' }
     const [deleteToastMsg, setDeleteToastMsg] = useState('');
+
+    const handleToggleExpandReceipt = useCallback((id) => {
+        triggerHaptics();
+        setExpandedReceiptId((prev) => (prev === id ? null : id));
+    }, []);
+
+    const handleGoToCalculatorFromReceipt = useCallback((toolType) => {
+        triggerHaptics();
+        setShowReceiptHistory(false);
+        setSelectedTool(toolType || 'hub');
+    }, []);
 
     const getCalculatorBadgeName = (type) => {
         switch (type) {
@@ -726,6 +901,20 @@ const AmarHisab = ({ onBack }) => {
     });
     const [showHistory, setShowHistory] = useState(false);
 
+    // Lock background body scroll whenever full-screen Receipt / History / Dialog overlays are open
+    useEffect(() => {
+        const hasOverlayOpen = showReceiptHistory || showHistory || receiptModalOpen || Boolean(deleteTarget);
+        if (!hasOverlayOpen || typeof document === 'undefined') return;
+        const prevBody = document.body.style.overflow;
+        const prevHtml = document.documentElement.style.overflow;
+        document.body.style.overflow = 'hidden';
+        document.documentElement.style.overflow = 'hidden';
+        return () => {
+            document.body.style.overflow = prevBody;
+            document.documentElement.style.overflow = prevHtml;
+        };
+    }, [showReceiptHistory, showHistory, receiptModalOpen, deleteTarget]);
+
     const handleNumber = (num) => {
         if (result !== null) {
             setDisplay(String(num));
@@ -1025,20 +1214,22 @@ const AmarHisab = ({ onBack }) => {
                 </div>
                 
                 <div className="flex items-center space-x-1.5">
-                    {/* Scoped Receipts list button */}
+                    {/* Scoped Receipts list button — Vibrant Colorful Pill */}
                     <button
+                        type="button"
                         onClick={() => { 
                             triggerHaptics(); 
                             setReceiptFilter(scopedType || 'all');
                             setShowReceiptHistory(true); 
                         }}
-                        className="p-1.5 px-2 bg-purple-50 hover:bg-purple-100 dark:bg-purple-950/50 text-purple-700 dark:text-purple-300 rounded-xl transition-all cursor-pointer flex items-center space-x-1 text-xs font-bold relative active:scale-95"
+                        style={{ touchAction: 'manipulation', transition: 'transform 80ms ease-out' }}
+                        className="px-3 py-1.5 bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-600 hover:from-emerald-500 hover:to-cyan-500 text-white rounded-full shadow-md shadow-emerald-600/25 cursor-pointer inline-flex items-center space-x-1.5 text-xs font-bold relative active:scale-95 border border-emerald-400/30"
                         title={t.receiptHistory}
                     >
-                        <FileText size={15} />
-                        <span className="hidden sm:inline">{t.receiptHistory}</span>
+                        <ReceiptActionIcon size={16} />
+                        <span className="hidden sm:inline leading-[1.4]">{t.receiptHistory}</span>
                         {scopedCount > 0 && (
-                            <span className="w-4 h-4 rounded-full bg-purple-600 text-white text-[9px] font-black flex items-center justify-center">
+                            <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-amber-300 text-emerald-950 text-[10px] font-black inline-flex items-center justify-center leading-none">
                                 {formatNumber(scopedCount)}
                             </span>
                         )}
@@ -1352,18 +1543,23 @@ const AmarHisab = ({ onBack }) => {
                             ) : <div />}
 
                             <div className="flex items-center space-x-1.5">
-                                {/* Saved Receipts List Button */}
+                                {/* Saved Receipts List Button — Vibrant Colorful Gradient Pill */}
                                 <button
                                     type="button"
                                     onClick={() => { triggerHaptics(); setShowReceiptHistory(true); }}
-                                    style={{ touchAction: 'manipulation' }}
-                                    className="p-1.5 px-2.5 bg-purple-50 hover:bg-purple-100 dark:bg-purple-950/50 text-purple-700 dark:text-purple-300 rounded-2xl border border-purple-200 dark:border-purple-800/80 shadow-xs transition-transform duration-75 active:scale-95 cursor-pointer flex items-center space-x-1.5 text-xs font-bold relative"
+                                    style={{
+                                        touchAction: 'manipulation',
+                                        WebkitTapHighlightColor: 'transparent',
+                                        transition: 'transform 80ms ease-out, box-shadow 150ms ease-out',
+                                        fontFamily: RECEIPT_BN_FONT,
+                                    }}
+                                    className="px-3.5 py-1.5 bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-600 hover:from-emerald-500 hover:to-cyan-500 text-white rounded-full border border-emerald-400/40 shadow-md shadow-emerald-600/30 active:scale-95 cursor-pointer inline-flex items-center space-x-1.5 text-xs sm:text-[13px] font-bold relative overflow-visible"
                                     title={language === 'bn' ? 'সংরক্ষিত রসিদ তালিকা' : 'Saved Receipts List'}
                                 >
-                                    <ReceiptActionIcon size={16} />
-                                    <span className={`${language === 'bn' ? 'font-totsomo' : 'font-sans'}`}>{language === 'bn' ? 'রসিদ' : 'Receipts'}</span>
+                                    <ReceiptActionIcon size={17} />
+                                    <span className="leading-[1.45] overflow-visible">{language === 'bn' ? 'রসিদ' : 'Receipts'}</span>
                                     {savedReceipts.length > 0 && (
-                                        <span className="w-4 h-4 rounded-full bg-purple-600 text-white text-[9px] font-black flex items-center justify-center">
+                                        <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-amber-300 text-emerald-950 text-[10px] font-black inline-flex items-center justify-center leading-none shadow-xs">
                                             {formatNumber(savedReceipts.length)}
                                         </span>
                                     )}
@@ -2797,7 +2993,8 @@ const AmarHisab = ({ onBack }) => {
                             exit={{ opacity: 0 }}
                             transition={{ duration: 0.2 }}
                             onClick={() => setReceiptModalOpen(false)}
-                            className="fixed inset-0 w-screen h-screen h-[100dvh] bg-black/60 backdrop-blur-xs z-[9999] flex items-center justify-center p-4 font-siliguri"
+                            style={{ fontFamily: RECEIPT_BN_FONT }}
+                            className="calendar-page-font fixed inset-0 w-screen h-screen h-[100dvh] bg-black/60 backdrop-blur-xs z-[10000] flex items-center justify-center p-4"
                         >
                             <motion.div
                                 initial={{ scale: 0.92, y: 16, opacity: 0 }}
@@ -2884,42 +3081,52 @@ const AmarHisab = ({ onBack }) => {
                     {showReceiptHistory && (
                         <motion.div
                             initial={{ opacity: 0, x: 24 }}
-                            animate={{ opacity: 1, x: 0 }}
+                            animate={{ opacity: 1, x: 0, transitionEnd: { transform: 'none' } }}
                             exit={{ opacity: 0, x: 24 }}
                             transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-                            className="fixed inset-0 w-screen h-screen h-[100dvh] bg-slate-50 dark:bg-gray-950 z-[9999] flex flex-col font-siliguri"
+                            style={{
+                                fontFamily: RECEIPT_BN_FONT,
+                                paddingTop: 'env(safe-area-inset-top, 0px)',
+                            }}
+                            className="calendar-page-font fixed inset-0 w-screen h-screen h-[100dvh] bg-slate-50 dark:bg-gray-950 z-[9999] flex flex-col select-none"
                         >
                         {/* Topbar Header */}
-                        <div className="flex items-center justify-between px-3.5 py-3 bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800 shadow-xs safe-top">
-                            <div className="flex items-center space-x-2">
+                        <div className="flex items-center justify-between px-3.5 py-3 bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800 shadow-xs shrink-0">
+                            <div className="flex items-center space-x-2 min-w-0">
                                 <button
+                                    type="button"
                                     onClick={() => { triggerHaptics(); setShowReceiptHistory(false); }}
-                                    className="p-2 -ml-1 text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-xl transition-all cursor-pointer active:scale-95"
+                                    style={{ touchAction: 'manipulation', transition: 'transform 75ms ease-out' }}
+                                    className="p-2 -ml-1 text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-xl cursor-pointer active:scale-95 shrink-0"
                                     title="ফিরে যান"
                                 >
                                     <ArrowLeft size={22} />
                                 </button>
-                                <div className="flex items-center space-x-2">
-                                    <FileText className="text-purple-600 dark:text-purple-400" size={20} />
-                                    <h2 className="text-lg font-black text-gray-900 dark:text-white">
+                                <div className="flex items-center space-x-2 min-w-0">
+                                    <ReceiptActionIcon size={22} />
+                                    <h2 className="text-lg font-black text-gray-900 dark:text-white leading-[1.45] truncate overflow-visible">
                                         {language === 'bn' ? 'সংরক্ষিত রসিদ তালিকা' : 'Saved Receipts'}
                                     </h2>
                                 </div>
                             </div>
 
-                            <div className="flex items-center space-x-2">
+                            <div className="flex items-center space-x-1.5 shrink-0">
                                 {savedReceipts.length > 0 && (
                                     <button
+                                        type="button"
                                         onClick={promptClearAll}
-                                        className="px-3 py-1.5 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/50 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-900/60 rounded-xl transition-all flex items-center space-x-1 text-xs font-black cursor-pointer active:scale-95"
+                                        style={{ touchAction: 'manipulation', transition: 'transform 75ms ease-out' }}
+                                        className="px-3 py-1.5 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/50 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-900/60 rounded-xl inline-flex items-center space-x-1 text-xs font-bold cursor-pointer active:scale-95 leading-[1.45] overflow-visible"
                                     >
                                         <Trash2 size={14} />
                                         <span>{language === 'bn' ? 'সব মুছুন' : 'Clear All'}</span>
                                     </button>
                                 )}
                                 <button
+                                    type="button"
                                     onClick={() => { triggerHaptics(); setShowReceiptHistory(false); }}
-                                    className="p-2 text-gray-400 hover:text-gray-600 dark:hover:text-white rounded-xl transition-all cursor-pointer"
+                                    style={{ touchAction: 'manipulation', transition: 'transform 75ms ease-out' }}
+                                    className="p-2 text-gray-400 hover:text-gray-600 dark:hover:text-white rounded-xl cursor-pointer active:scale-95"
                                 >
                                     <CloseIcon size={20} />
                                 </button>
@@ -2928,13 +3135,18 @@ const AmarHisab = ({ onBack }) => {
 
                         {/* Filter Bar */}
                         {savedReceipts.length > 0 && (
-                            <div className="flex items-center space-x-1.5 px-3 py-2 bg-white/70 dark:bg-gray-900/70 border-b border-gray-200 dark:border-gray-800 overflow-x-auto no-scrollbar">
+                            <div
+                                style={{ WebkitOverflowScrolling: 'touch', touchAction: 'pan-x' }}
+                                className="flex items-center space-x-1.5 px-3 py-2 bg-white/80 dark:bg-gray-900/80 border-b border-gray-200 dark:border-gray-800 overflow-x-auto no-scrollbar shrink-0"
+                            >
                                 <button
+                                    type="button"
                                     onClick={() => { triggerHaptics(); setReceiptFilter('all'); }}
-                                    className={`px-3 py-1 rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 ${
+                                    style={{ touchAction: 'manipulation', transition: 'transform 75ms ease-out' }}
+                                    className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer shrink-0 active:scale-95 leading-[1.45] overflow-visible ${
                                         receiptFilter === 'all'
-                                            ? 'bg-purple-600 text-white shadow-xs'
-                                            : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400'
+                                            ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-xs'
+                                            : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300'
                                     }`}
                                 >
                                     {language === 'bn' ? 'সবগুলো' : 'All'} ({formatNumber(savedReceipts.length)})
@@ -2945,11 +3157,13 @@ const AmarHisab = ({ onBack }) => {
                                     return (
                                         <button
                                             key={type}
+                                            type="button"
                                             onClick={() => { triggerHaptics(); setReceiptFilter(type); }}
-                                            className={`px-3 py-1 rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 ${
+                                            style={{ touchAction: 'manipulation', transition: 'transform 75ms ease-out' }}
+                                            className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer shrink-0 active:scale-95 leading-[1.45] overflow-visible ${
                                                 receiptFilter === type
-                                                    ? 'bg-purple-600 text-white shadow-xs'
-                                                    : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400'
+                                                    ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-xs'
+                                                    : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300'
                                             }`}
                                         >
                                             {getCalculatorBadgeName(type)} ({formatNumber(count)})
@@ -2959,125 +3173,40 @@ const AmarHisab = ({ onBack }) => {
                             </div>
                         )}
 
-                        {/* Receipts List */}
-                        <div className="flex-1 overflow-y-auto px-3.5 py-3 space-y-3 no-scrollbar">
+                        {/* Receipts List (60fps overscroll-contain + content-visibility: auto cards) */}
+                        <div
+                            style={{
+                                WebkitOverflowScrolling: 'touch',
+                                paddingBottom: 'max(env(safe-area-inset-bottom, 0px), 24px)',
+                            }}
+                            className="flex-1 overflow-y-auto overscroll-contain px-3.5 py-3 space-y-3 no-scrollbar"
+                        >
                             {filteredReceipts.length === 0 ? (
                                 <div className="flex flex-col items-center justify-center py-24 text-center">
-                                    <div className="p-4 rounded-3xl bg-gray-100 dark:bg-gray-800 text-gray-400 mb-3">
-                                        <Bookmark size={40} />
+                                    <div className="p-4 rounded-3xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200/70 dark:border-emerald-800/50 mb-3">
+                                        <ReceiptActionIcon size={40} />
                                     </div>
-                                    <p className="text-gray-600 dark:text-gray-300 font-bold text-base">
+                                    <p className="text-gray-700 dark:text-gray-200 font-bold text-base leading-[1.5]">
                                         {language === 'bn' ? 'কোনো সংরক্ষিত রসিদ নেই' : 'No saved receipts found'}
                                     </p>
-                                    <p className="text-gray-400 dark:text-gray-500 text-xs mt-1 max-w-xs">
+                                    <p className="text-gray-500 dark:text-gray-400 text-xs mt-1 max-w-xs leading-[1.6]">
                                         {language === 'bn' 
                                             ? 'যেকোনো ক্যালকুলেটরে হিসাব করার পর "রসিদ সংরক্ষণ করুন" বাটনে ট্যাপ করে এখানে সেভ করে রাখতে পারেন।' 
                                             : 'Save your calculations by clicking "Save as Receipt" on any calculator result.'}
                                     </p>
                                 </div>
                             ) : (
-                                filteredReceipts.map((receipt) => {
-                                    const isExpanded = expandedReceiptId === receipt.id;
-                                    return (
-                                        <div
-                                            key={receipt.id}
-                                            onClick={() => {
-                                                triggerHaptics();
-                                                setExpandedReceiptId(prev => prev === receipt.id ? null : receipt.id);
-                                            }}
-                                            className={`w-full p-4 rounded-3xl bg-white dark:bg-gray-900 border transition-all cursor-pointer space-y-2 relative overflow-hidden shadow-sm ${
-                                                isExpanded 
-                                                    ? 'border-purple-500/60 dark:border-purple-600/60 ring-1 ring-purple-500/30 dark:ring-purple-600/30' 
-                                                    : 'border-gray-200 dark:border-gray-800 hover:border-purple-300 dark:hover:border-purple-700'
-                                            }`}
-                                        >
-                                            {/* Collapsed Header */}
-                                            <div className="flex items-center justify-between">
-                                                <div className="flex-1 pr-2 min-w-0">
-                                                    <div className="flex items-center space-x-1.5 mb-1">
-                                                        <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-purple-100 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800/60 inline-block">
-                                                            {receipt.calculatorName}
-                                                        </span>
-                                                    </div>
-                                                    <h3 className="text-base font-black text-gray-900 dark:text-white leading-snug truncate">
-                                                        {receipt.title}
-                                                    </h3>
-                                                    <p className="text-[11px] text-gray-400 font-semibold mt-0.5 flex items-center space-x-1">
-                                                        <Clock size={11} />
-                                                        <span>{receipt.date} • {receipt.time}</span>
-                                                    </p>
-                                                </div>
-
-                                                <div className="flex items-center space-x-1 shrink-0">
-                                                    <button
-                                                        type="button"
-                                                        onClick={(e) => {
-                                                            e.stopPropagation();
-                                                            promptDeleteSingle(receipt);
-                                                        }}
-                                                        className="p-2 text-gray-400 hover:text-rose-600 dark:hover:text-rose-400 rounded-xl hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-all cursor-pointer active:scale-90"
-                                                        title="মুছে ফেলুন"
-                                                    >
-                                                        <Trash2 size={16} />
-                                                    </button>
-                                                    <div className="p-1.5 text-purple-600 dark:text-purple-400 transition-transform duration-200" style={{ transform: isExpanded ? 'rotate(180deg)' : 'rotate(0deg)' }}>
-                                                        <ChevronDown size={18} />
-                                                    </div>
-                                                </div>
-                                            </div>
-
-                                            {/* Expanded Breakdown */}
-                                            <AnimatePresence>
-                                                {isExpanded && (
-                                                    <motion.div
-                                                        initial={{ opacity: 0, height: 0 }}
-                                                        animate={{ opacity: 1, height: 'auto' }}
-                                                        exit={{ opacity: 0, height: 0 }}
-                                                        transition={{ duration: 0.2 }}
-                                                        className="pt-2 border-t border-gray-100 dark:border-gray-800 space-y-2.5"
-                                                    >
-                                                        {/* Highlight result banner */}
-                                                        {receipt.highlight && (
-                                                            <div className="p-3 rounded-2xl bg-gradient-to-r from-purple-700 to-indigo-700 text-white flex justify-between items-center text-xs shadow-sm">
-                                                                <span className="font-bold text-purple-100">{receipt.highlight.label}:</span>
-                                                                <span className="font-black text-base text-white">{receipt.highlight.value}</span>
-                                                            </div>
-                                                        )}
-
-                                                        {/* Key details grid */}
-                                                        {receipt.details && receipt.details.length > 0 && (
-                                                            <div className="grid grid-cols-2 gap-1.5 text-xs">
-                                                                {receipt.details.map((detail, idx) => (
-                                                                    <div key={idx} className="flex justify-between items-center p-2 rounded-xl bg-gray-50 dark:bg-gray-800/60 text-gray-600 dark:text-gray-300 border border-gray-100/80 dark:border-gray-800/50">
-                                                                        <span className="text-[11px] text-gray-500">{detail.label}:</span>
-                                                                        <span className="font-bold text-gray-900 dark:text-white">{detail.value}</span>
-                                                                    </div>
-                                                                ))}
-                                                            </div>
-                                                        )}
-
-                                                        {/* Footer timestamp */}
-                                                        <div className="flex items-center justify-between text-[11px] text-gray-400 font-semibold pt-1">
-                                                            <span>{getTimeAgo(receipt.timestamp, language)}</span>
-                                                            <button
-                                                                type="button"
-                                                                onClick={(e) => {
-                                                                    e.stopPropagation();
-                                                                    setShowReceiptHistory(false);
-                                                                    setSelectedTool(receipt.calculatorType || 'hub');
-                                                                }}
-                                                                className="text-xs font-bold text-purple-600 dark:text-purple-400 hover:underline flex items-center space-x-1 cursor-pointer"
-                                                            >
-                                                                <span>{language === 'bn' ? 'ক্যালকুলেটরে যান' : 'Go to Calculator'}</span>
-                                                                <ArrowRight size={12} />
-                                                            </button>
-                                                        </div>
-                                                    </motion.div>
-                                                )}
-                                            </AnimatePresence>
-                                        </div>
-                                    );
-                                })
+                                filteredReceipts.map((receipt) => (
+                                    <ReceiptHistoryCard
+                                        key={receipt.id}
+                                        receipt={receipt}
+                                        isExpanded={expandedReceiptId === receipt.id}
+                                        language={language}
+                                        onToggle={handleToggleExpandReceipt}
+                                        onDelete={promptDeleteSingle}
+                                        onGoToCalculator={handleGoToCalculatorFromReceipt}
+                                    />
+                                ))
                             )}
                         </div>
                         </motion.div>
@@ -3092,10 +3221,14 @@ const AmarHisab = ({ onBack }) => {
                     {showHistory && (
                         <motion.div
                             initial={{ opacity: 0, x: 24 }}
-                            animate={{ opacity: 1, x: 0 }}
+                            animate={{ opacity: 1, x: 0, transitionEnd: { transform: 'none' } }}
                             exit={{ opacity: 0, x: 24 }}
                             transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-                            className="fixed inset-0 w-screen h-screen h-[100dvh] bg-slate-50 dark:bg-gray-950 z-[9999] flex flex-col font-siliguri"
+                            style={{
+                                fontFamily: RECEIPT_BN_FONT,
+                                paddingTop: 'env(safe-area-inset-top, 0px)',
+                            }}
+                            className="calendar-page-font fixed inset-0 w-screen h-screen h-[100dvh] bg-slate-50 dark:bg-gray-950 z-[9999] flex flex-col select-none"
                         >
                         <div className="flex items-center justify-between px-3.5 py-3 bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800 shadow-xs safe-top">
                             <div className="flex items-center space-x-2">
@@ -3185,7 +3318,8 @@ const AmarHisab = ({ onBack }) => {
                             animate={{ opacity: 1 }}
                             exit={{ opacity: 0 }}
                             transition={{ duration: 0.2 }}
-                            className="fixed inset-0 w-screen h-screen h-[100dvh] z-[9999] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+                            style={{ fontFamily: RECEIPT_BN_FONT }}
+                            className="calendar-page-font fixed inset-0 w-screen h-screen h-[100dvh] z-[10000] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
                             onClick={() => { triggerHaptics(); setDeleteTarget(null); }}
                         >
                         <motion.div
@@ -3194,7 +3328,7 @@ const AmarHisab = ({ onBack }) => {
                             exit={{ scale: 0.9, opacity: 0, y: 10 }}
                             transition={{ type: 'spring', damping: 25, stiffness: 350 }}
                             onClick={(e) => e.stopPropagation()}
-                            className="w-full max-w-sm bg-white dark:bg-gray-900 rounded-3xl p-6 shadow-2xl border border-gray-100 dark:border-gray-800 space-y-4 font-siliguri text-center relative overflow-hidden"
+                            className="w-full max-w-sm bg-white dark:bg-gray-900 rounded-3xl p-6 shadow-2xl border border-gray-100 dark:border-gray-800 space-y-4 text-center relative overflow-hidden"
                         >
                             {/* Soft Red Top Accent Glow */}
                             <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-rose-500 via-red-500 to-rose-600" />

@@ -1,23 +1,22 @@
-import React, { useState, useContext, useMemo } from 'react';
-import { createPortal } from 'react-dom';
-import { 
-    ChevronLeft, 
-    ChevronRight, 
-    ChevronsLeft, 
-    ChevronsRight, 
-    X as CloseIcon, 
-    Calendar,
-    Clock,
-    TrendingUp,
-    Coffee,
-    Briefcase,
-    CheckCircle2
-} from 'lucide-react';
+import React, { useState, useContext, useMemo, useRef, useEffect, useCallback, memo } from 'react';
+import { RotateCcw } from 'lucide-react';
 import { AppContext } from '../context/AppContext';
 import { toBengaliNumber } from '../utils/bengaliUtils';
-import { motion, AnimatePresence } from 'framer-motion';
+import FullMonthExplorerModal from './FullMonthExplorerModal';
+import {
+    ColorfulWallCalendarIcon,
+    ColorfulProgressChartIcon,
+    ColorfulElapsedCheckIcon,
+    ColorfulRemainingClockIcon,
+    ColorfulBriefcaseIcon,
+    ColorfulHolidaySunIcon,
+    ColorfulYearTrackerIcon,
+} from './CalendarIcons';
 
-// Helper: Day of year
+const CALENDAR_BN_FONT = "'CleanBengaliDigits', 'AlinurTatsamaNoDigits', 'Hind Siliguri', 'Noto Sans Bengali', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+const WHEEL_ITEM_WIDTH = 74;
+
+// Helper: Day of year (existing calculation logic preserved 100%)
 const getDayOfYear = (date) => {
     const start = new Date(date.getFullYear(), 0, 0);
     const diff = date - start;
@@ -25,7 +24,7 @@ const getDayOfYear = (date) => {
     return Math.floor(diff / oneDay);
 };
 
-// Helper: Days remaining in year
+// Helper: Days remaining in year (existing calculation logic preserved 100%)
 const getDaysRemainingInYear = (date) => {
     const end = new Date(date.getFullYear(), 11, 31);
     const diff = end - date;
@@ -33,148 +32,305 @@ const getDaysRemainingInYear = (date) => {
     return Math.ceil(diff / oneDay);
 };
 
-// Helper: Count Fridays in a month
-const getFridayCount = (year, month) => {
-    let count = 0;
-    const days = new Date(year, month + 1, 0).getDate();
-    for (let day = 1; day <= days; day++) {
-        const date = new Date(year, month, day);
-        if (date.getDay() === 5) { // 5 is Friday
-            count++;
-        }
-    }
-    return count;
-};
-
-// Helper: Check leap year
+// Helper: Check leap year (existing calculation logic preserved 100%)
 const isLeapYear = (year) => {
     return (year % 4 === 0 && year % 100 !== 0) || (year % 400 === 0);
 };
 
 const getBanglaDayName = (dayIndex) => {
-    const names = ["রবিবার", "সোমবার", "মঙ্গলবার", "বুধবার", "বৃহস্পতিবার", "শুক্রবার", "শনিবার"];
+    const names = ['রবিবার', 'সোমবার', 'মঙ্গলবার', 'বুধবার', 'বৃহস্পতিবার', 'শুক্রবার', 'শনিবার'];
+    return names[dayIndex];
+};
+
+const getBanglaShortDayName = (dayIndex) => {
+    const names = ['রবি', 'সোম', 'মঙ্গল', 'বুধ', 'বৃহঃ', 'শুক্র', 'শনি'];
     return names[dayIndex];
 };
 
 const getEnglishDayName = (dayIndex) => {
-    const names = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+    const names = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
     return names[dayIndex];
 };
 
+const getEnglishShortDayName = (dayIndex) => {
+    const names = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+    return names[dayIndex];
+};
+
+const MONTH_NAMES_EN = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const MONTH_NAMES_BN = ['জানুয়ারি', 'ফেব্রুয়ারি', 'মার্চ', 'এপ্রিল', 'মে', 'জুন', 'জুলাই', 'আগস্ট', 'সেপ্টেম্বর', 'অক্টোবর', 'নভেম্বর', 'ডিসেম্বর'];
+
+const isSameCalendarDay = (a, b) =>
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate();
+
+// Memoized individual date card on the Half-Wheel arc
+const HalfWheelDayCard = memo(({ item, isCenterSelected, language, isDark, onTap, cardRef }) => {
+    const dayNumText = language === 'bn' ? toBengaliNumber(item.dayNum) : item.dayNum;
+    const dayLabel = language === 'bn'
+        ? (isCenterSelected ? item.dayFullBn : item.dayShortBn)
+        : (isCenterSelected ? item.dayShortEn : item.dayShortEn);
+
+    return (
+        <div
+            style={{ width: `${WHEEL_ITEM_WIDTH}px`, scrollSnapAlign: 'center' }}
+            className="shrink-0 flex items-start justify-center pt-3 pb-10"
+        >
+            <button
+                ref={cardRef}
+                type="button"
+                onClick={onTap}
+                style={{
+                    touchAction: 'pan-x pan-y',
+                    willChange: 'transform, opacity',
+                    WebkitTapHighlightColor: 'transparent',
+                }}
+                className={`relative w-[66px] min-h-[96px] rounded-[22px] px-1.5 py-2.5 flex flex-col items-center justify-center gap-0.5 cursor-pointer select-none border transition-colors duration-150 overflow-visible ${
+                    isCenterSelected
+                        ? 'bg-gradient-to-b from-indigo-600 via-violet-600 to-purple-700 text-white border-amber-300/70 shadow-[0_12px_28px_rgba(99,102,241,0.45)] z-20'
+                        : item.isWeekend
+                            ? isDark
+                                ? 'bg-rose-950/50 text-rose-200 border-rose-500/25 z-10'
+                                : 'bg-rose-50/90 text-rose-700 border-rose-200/80 z-10'
+                            : isDark
+                                ? 'bg-gray-900/90 text-gray-200 border-gray-700/80 z-10'
+                                : 'bg-white text-gray-800 border-indigo-100 shadow-xs z-10'
+                }`}
+            >
+                {/* "আজ" / Today pill badge on active card or subtle dot on side */}
+                {item.isToday && (
+                    <span
+                        className={`px-2 py-0.5 rounded-full text-[9.5px] font-bold leading-[1.2] overflow-visible ${
+                            isCenterSelected
+                                ? 'bg-amber-300 text-indigo-950 shadow-xs'
+                                : 'bg-emerald-500 text-white'
+                        }`}
+                    >
+                        {language === 'bn' ? 'আজ' : 'Today'}
+                    </span>
+                )}
+
+                {/* Large Day Number */}
+                <span
+                    className={`font-black leading-[1.35] overflow-visible inline-flex items-center justify-center ${
+                        isCenterSelected
+                            ? 'text-[26px] text-white drop-shadow-xs'
+                            : 'text-[20px]'
+                    }`}
+                >
+                    {dayNumText}
+                </span>
+
+                {/* Day Name */}
+                <span
+                    className={`font-bold leading-[1.35] whitespace-nowrap overflow-visible ${
+                        isCenterSelected
+                            ? 'text-[10.5px] text-amber-200'
+                            : item.isWeekend
+                                ? 'text-[10px] text-rose-500 dark:text-rose-300'
+                                : isDark
+                                    ? 'text-[10px] text-gray-400'
+                                    : 'text-[10px] text-gray-500'
+                    }`}
+                >
+                    {dayLabel}
+                </span>
+
+                {/* Subtle month indicator if edge day belongs to adjacent month */}
+                {!item.isCurrentMonth && (
+                    <span
+                        className={`text-[8.5px] font-semibold leading-none ${
+                            isCenterSelected ? 'text-indigo-200' : 'text-gray-400'
+                        }`}
+                    >
+                        {language === 'bn' ? MONTH_NAMES_BN[item.monthIdx].slice(0, 4) : MONTH_NAMES_EN[item.monthIdx].slice(0, 3)}
+                    </span>
+                )}
+            </button>
+        </div>
+    );
+});
+
 const CustomCalendar = () => {
     const { language, theme } = useContext(AppContext);
-    const [currentDate, setCurrentDate] = useState(new Date());
-    const [selectedDate, setSelectedDate] = useState(new Date());
-    const [showPicker, setShowPicker] = useState(false);
+    const isDark = theme === 'dark';
+
+    const [currentDate, setCurrentDate] = useState(() => new Date());
+    const [selectedDate, setSelectedDate] = useState(() => new Date());
+    const [showExplorerModal, setShowExplorerModal] = useState(false);
+
+    const wheelContainerRef = useRef(null);
+    const cardRefs = useRef([]);
+    const rafIdRef = useRef(null);
+    const settleTimerRef = useRef(null);
+    const prevMonthKeyRef = useRef('');
 
     const year = currentDate.getFullYear();
     const month = currentDate.getMonth();
+    const monthName = language === 'bn' ? MONTH_NAMES_BN[month] : MONTH_NAMES_EN[month];
 
-    const monthNamesEn = useMemo(() => ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"], []);
-    const monthNamesBn = useMemo(() => ["জানুয়ারি", "ফেব্রুয়ারি", "মার্চ", "এপ্রিল", "মে", "জুন", "জুলাই", "আগস্ট", "সেপ্টেম্বর", "অক্টোবর", "নভেম্বর", "ডিসেম্বর"], []);
-    const monthName = language === 'bn' ? monthNamesBn[month] : monthNamesEn[month];
+    const todayObj = useMemo(() => new Date(), []);
+    const isSelectedToday = isSameCalendarDay(selectedDate, todayObj);
 
-    const daysOfWeekEn = useMemo(() => ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"], []);
-    const daysOfWeekBn = useMemo(() => ["সোম", "মঙ্গল", "বুধ", "বৃহঃ", "শুক্র", "শনি", "রবি"], []);
-    const daysOfWeek = language === 'bn' ? daysOfWeekBn : daysOfWeekEn;
+    // Build wheel items: 3 trailing days of prev month + all days of active month + 3 leading days of next month
+    const wheelDays = useMemo(() => {
+        const totalDays = new Date(year, month + 1, 0).getDate();
+        const items = [];
+        for (let offset = -2; offset <= totalDays + 3; offset++) {
+            const d = new Date(year, month, offset);
+            const dow = d.getDay();
+            items.push({
+                key: `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`,
+                dateObj: d,
+                dayNum: d.getDate(),
+                monthIdx: d.getMonth(),
+                yearNum: d.getFullYear(),
+                dayShortBn: getBanglaShortDayName(dow),
+                dayFullBn: getBanglaDayName(dow),
+                dayShortEn: getEnglishShortDayName(dow),
+                isCurrentMonth: d.getMonth() === month && d.getFullYear() === year,
+                isToday: isSameCalendarDay(d, todayObj),
+                isWeekend: dow === 5 || dow === 6,
+            });
+        }
+        return items;
+    }, [year, month, todayObj]);
 
-    // Days in current month
-    const daysInMonth = new Date(year, month + 1, 0).getDate();
-    // First day index (Mon=0, ..., Sun=6)
-    const firstDayIndex = (new Date(year, month, 1).getDay() + 6) % 7;
+    const selectedWheelIndex = useMemo(() => {
+        const idx = wheelDays.findIndex((item) => isSameCalendarDay(item.dateObj, selectedDate));
+        return idx >= 0 ? idx : 3;
+    }, [wheelDays, selectedDate]);
 
-    const handlePrevMonth = () => {
-        setCurrentDate(new Date(year, month - 1, 1));
-    };
+    // 60fps GPU-accelerated arc geometry calculation (direct DOM mutation via rAF — zero React re-renders during swipe)
+    const applyArcTransforms = useCallback(() => {
+        const container = wheelContainerRef.current;
+        if (!container) return;
+        const scrollLeft = container.scrollLeft;
 
-    const handleNextMonth = () => {
-        setCurrentDate(new Date(year, month + 1, 1));
-    };
+        for (let i = 0; i < wheelDays.length; i++) {
+            const el = cardRefs.current[i];
+            if (!el) continue;
+            const d = (i * WHEEL_ITEM_WIDTH - scrollLeft) / WHEEL_ITEM_WIDTH;
+            const absD = Math.min(Math.abs(d), 3.4);
 
-    const handlePrevYear = () => {
-        setCurrentDate(new Date(year - 1, month, 1));
-    };
+            // Parabolic half-wheel arc curve + radial tilt + scale + atmospheric edge fade & blur
+            const y = absD * absD * 9.5;
+            const rot = d * 9.5;
+            const scale = Math.max(0.76, 1.08 - absD * 0.125);
+            const opacity = absD < 0.35 ? 1 : Math.max(0.32, 0.68 - (absD - 0.35) * 0.18);
+            const blur = absD < 0.35 ? 0 : Math.min(1.05, (absD - 0.35) * 0.45);
 
-    const handleNextYear = () => {
-        setCurrentDate(new Date(year + 1, month, 1));
-    };
+            el.style.transform = `translate3d(0, ${y.toFixed(1)}px, 0) rotateZ(${rot.toFixed(1)}deg) scale(${scale.toFixed(3)})`;
+            el.style.opacity = opacity.toFixed(3);
+            el.style.filter = blur > 0.05 ? `blur(${blur.toFixed(2)}px)` : 'none';
+        }
+    }, [wheelDays.length]);
 
-    const isToday = (day) => {
-        const today = new Date();
-        return today.getDate() === day && today.getMonth() === month && today.getFullYear() === year;
-    };
+    // Center the wheel on selectedDate whenever month changes or selectedDate changes externally
+    useEffect(() => {
+        const container = wheelContainerRef.current;
+        if (!container) return;
+        const targetLeft = selectedWheelIndex * WHEEL_ITEM_WIDTH;
+        const monthKey = `${year}-${month}`;
+        const monthChanged = prevMonthKeyRef.current !== monthKey;
+        prevMonthKeyRef.current = monthKey;
 
-    const isSelected = (day) => {
-        return selectedDate.getDate() === day && selectedDate.getMonth() === month && selectedDate.getFullYear() === year;
-    };
+        if (monthChanged) {
+            container.scrollLeft = targetLeft;
+            applyArcTransforms();
+        } else if (Math.abs(container.scrollLeft - targetLeft) > 3) {
+            container.scrollTo({ left: targetLeft, behavior: 'smooth' });
+        } else {
+            applyArcTransforms();
+        }
+    }, [selectedWheelIndex, year, month, applyArcTransforms]);
 
-    const handleDateClick = (day) => {
-        setSelectedDate(new Date(year, month, day));
-    };
+    // Attach passive scroll listener for 60fps wheel arc + snap settle
+    useEffect(() => {
+        const container = wheelContainerRef.current;
+        if (!container) return;
 
-    // Calculate details for selected date
+        const handleScroll = () => {
+            if (rafIdRef.current) cancelAnimationFrame(rafIdRef.current);
+            rafIdRef.current = requestAnimationFrame(applyArcTransforms);
+
+            if (settleTimerRef.current) clearTimeout(settleTimerRef.current);
+            settleTimerRef.current = setTimeout(() => {
+                const snappedIdx = Math.max(
+                    0,
+                    Math.min(wheelDays.length - 1, Math.round(container.scrollLeft / WHEEL_ITEM_WIDTH))
+                );
+                const snappedItem = wheelDays[snappedIdx];
+                if (snappedItem && !isSameCalendarDay(snappedItem.dateObj, selectedDate)) {
+                    setSelectedDate(snappedItem.dateObj);
+                    if (snappedItem.monthIdx !== month || snappedItem.yearNum !== year) {
+                        setCurrentDate(new Date(snappedItem.yearNum, snappedItem.monthIdx, 1));
+                    }
+                }
+            }, 110);
+        };
+
+        container.addEventListener('scroll', handleScroll, { passive: true });
+        applyArcTransforms();
+
+        return () => {
+            container.removeEventListener('scroll', handleScroll);
+            if (rafIdRef.current) cancelAnimationFrame(rafIdRef.current);
+            if (settleTimerRef.current) clearTimeout(settleTimerRef.current);
+        };
+    }, [wheelDays, selectedDate, month, year, applyArcTransforms]);
+
+    const handleWheelCardTap = useCallback((idx, item) => {
+        const container = wheelContainerRef.current;
+        if (container) {
+            container.scrollTo({ left: idx * WHEEL_ITEM_WIDTH, behavior: 'smooth' });
+        }
+        setSelectedDate(item.dateObj);
+        if (item.monthIdx !== month || item.yearNum !== year) {
+            setCurrentDate(new Date(item.yearNum, item.monthIdx, 1));
+        }
+    }, [month, year]);
+
+    const handleReturnToToday = useCallback(() => {
+        const now = new Date();
+        setSelectedDate(now);
+        setCurrentDate(new Date(now.getFullYear(), now.getMonth(), 1));
+    }, []);
+
+    const handleExplorerConfirm = useCallback((pickedDate) => {
+        const d = new Date(pickedDate);
+        setSelectedDate(d);
+        setCurrentDate(new Date(d.getFullYear(), d.getMonth(), 1));
+    }, []);
+
+    // =========================================================================
+    // EXISTING CALCULATION LOGIC — 100% PRESERVED UNCHANGED
+    // =========================================================================
     const dayNameStr = language === 'bn' ? getBanglaDayName(selectedDate.getDay()) : getEnglishDayName(selectedDate.getDay());
     const dayOfYearNum = getDayOfYear(selectedDate);
     const daysRemainingNum = getDaysRemainingInYear(selectedDate);
-    const fridayCount = getFridayCount(year, month);
-    
-    // Year progress percentage
     const totalDaysInSelectedYear = isLeapYear(selectedDate.getFullYear()) ? 366 : 365;
     const yearProgressPercent = Math.round((dayOfYearNum / totalDaysInSelectedYear) * 100);
 
-    const formattedSelectedDate = selectedDate.toLocaleDateString(language === 'bn' ? 'bn-BD' : 'en-US', { 
-        year: 'numeric', 
-        month: 'long', 
-        day: 'numeric' 
-    });
-
-    const renderDays = () => {
-        const dayCells = [];
-        for (let i = 0; i < firstDayIndex; i++) {
-            dayCells.push(<div key={`empty-${i}`} className="aspect-square"></div>);
+    const formattedSelectedDate = useMemo(() => {
+        if (language === 'bn') {
+            return `${toBengaliNumber(selectedDate.getDate())} ${MONTH_NAMES_BN[selectedDate.getMonth()]} ${toBengaliNumber(selectedDate.getFullYear())}`;
         }
-
-        for (let day = 1; day <= daysInMonth; day++) {
-            const active = isSelected(day);
-            const today = isToday(day);
-
-            dayCells.push(
-                <button
-                    key={`day-${day}`}
-                    onClick={() => handleDateClick(day)}
-                    className="aspect-square flex items-center justify-center relative group focus:outline-none w-full max-w-[2.75rem] max-h-[2.75rem]"
-                >
-                    {active && (
-                        <motion.div
-                            layoutId="activeDayGlow"
-                            className="absolute inset-0.5 bg-purple-600 rounded-full shadow-[0_0_10px_rgba(147,51,234,0.5)] z-0"
-                            transition={{ duration: 0.15, ease: "easeOut" }}
-                        />
-                    )}
-                    <span className={`relative z-10 text-sm font-black transition-all duration-205 ${
-                        active 
-                            ? 'text-white scale-105' 
-                            : today 
-                                ? 'text-purple-500 font-black ring-1 ring-purple-500/30 rounded-full w-8 h-8 flex items-center justify-center' 
-                                : theme === 'dark'
-                                    ? 'text-gray-300 group-hover:text-purple-300'
-                                    : 'text-gray-700 group-hover:text-purple-600'
-                    }`}>
-                        {language === 'bn' ? toBengaliNumber(day) : day}
-                    </span>
-                </button>
-            );
-        }
-        return dayCells;
-    };
+        return selectedDate.toLocaleDateString('en-US', {
+            year: 'numeric',
+            month: 'long',
+            day: 'numeric',
+        });
+    }, [selectedDate, language]);
 
     // SVG Circular Progress Ring math for Year Progress
     const radius = 22;
-    const strokeWidth = 3.5;
+    const strokeWidth = 3.8;
     const circumference = 2 * Math.PI * radius;
     const strokeDashoffset = circumference - (yearProgressPercent / 100) * circumference;
 
-    // Real-time Month Progress & Life/Work Breakdown Calculation
+    // Real-time Month Progress & Life/Work Breakdown Calculation (100% preserved)
     const monthProgressData = useMemo(() => {
         const now = new Date();
         const currentYear = now.getFullYear();
@@ -202,7 +358,7 @@ const CustomCalendar = () => {
         let fridaysPassed = 0;
         for (let d = 1; d <= totalDays; d++) {
             const dateObj = new Date(year, month, d);
-            if (dateObj.getDay() === 5) { // Friday
+            if (dateObj.getDay() === 5) {
                 totalFridays++;
                 if (isPastMonth || (isCurrentMonth && d <= passedDays)) {
                     fridaysPassed++;
@@ -228,428 +384,246 @@ const CustomCalendar = () => {
             workingDaysPassed,
             workingDaysRemaining,
             isCurrentMonth,
-            isPastMonth
+            isPastMonth,
         };
     }, [year, month]);
 
-    return (
-        <div className="max-w-md mx-auto px-0 pb-20 fade-in select-none min-h-[calc(100vh-env(safe-area-inset-top,0px)-5.5rem)] overflow-y-auto no-scrollbar flex flex-col justify-start items-center relative w-full space-y-3">
-            
-            {/* Unified premium calendar container wrapper */}
-            <div className={`w-[calc(100%+2rem)] -mx-4 rounded-none p-4 border-y relative overflow-hidden flex flex-col justify-start items-center transition-colors duration-300 space-y-3 ${
-                theme === 'dark' 
-                    ? 'bg-gray-950 border-purple-500/10 shadow-[0_25px_60px_rgba(0,0,0,0.8)]' 
-                    : 'bg-white border-purple-100 shadow-md shadow-purple-500/5'
-            }`}>
-                {/* Background soft purple mesh blur */}
-                <div className="absolute -top-12 -left-12 w-48 h-48 bg-purple-600/10 rounded-full blur-3xl pointer-events-none" />
-                <div className="absolute -bottom-12 -right-12 w-48 h-48 bg-teal-600/5 rounded-full blur-3xl pointer-events-none" />
+    const fmtNum = (n) => (language === 'bn' ? toBengaliNumber(n) : n);
 
-                {/* 1. Header Row (Month & Year selectors) */}
-                <div className="flex justify-between items-center z-10 w-full py-1">
-                    <div className="flex space-x-1">
-                        <button
-                            onClick={handlePrevYear}
-                            className={`p-1.5 rounded-lg border transition-all active:scale-90 ${
-                                theme === 'dark'
-                                    ? 'bg-gray-900 border-gray-800 text-gray-400 hover:text-purple-400 hover:border-purple-500/30'
-                                    : 'bg-gray-50 border-gray-200 text-gray-600 hover:text-purple-600 hover:border-purple-300'
-                            }`}
-                            title={language === 'bn' ? 'পূর্ববর্তী বছর' : 'Previous Year'}
-                        >
-                            <ChevronsLeft size={14} />
-                        </button>
-                        <button
-                            onClick={handlePrevMonth}
-                            className={`p-1.5 rounded-lg border transition-all active:scale-90 ${
-                                theme === 'dark'
-                                    ? 'bg-gray-900 border-gray-800 text-gray-400 hover:text-purple-400 hover:border-purple-500/30'
-                                    : 'bg-gray-50 border-gray-200 text-gray-600 hover:text-purple-600 hover:border-purple-300'
-                            }`}
-                            title={language === 'bn' ? 'পূর্ববর্তী মাস' : 'Previous Month'}
-                        >
-                            <ChevronLeft size={14} />
-                        </button>
-                    </div>
-                    
+    return (
+        <div
+            style={{ fontFamily: CALENDAR_BN_FONT }}
+            className="calendar-page-font max-w-md mx-auto px-0 pb-28 select-none min-h-[calc(100vh-env(safe-area-inset-top,0px)-5.5rem)] flex flex-col justify-start items-center relative w-full space-y-3.5"
+        >
+            {/* ===================================================================== */}
+            {/* SECTION 1: HALF-WHEEL SEMI-CIRCULAR ARC CALENDAR DIAL                 */}
+            {/* ===================================================================== */}
+            <div
+                className={`w-[calc(100%+2rem)] -mx-4 pt-4 pb-3 border-b relative overflow-hidden flex flex-col items-center transition-colors duration-300 ${
+                    isDark
+                        ? 'bg-gradient-to-b from-slate-950 via-indigo-950/60 to-gray-950 border-indigo-500/20 shadow-[0_20px_50px_rgba(0,0,0,0.6)]'
+                        : 'bg-gradient-to-b from-indigo-50/90 via-white to-emerald-50/40 border-indigo-100/90 shadow-sm'
+                }`}
+            >
+                {/* Ambient Soft Radial Glow behind the Half-Wheel */}
+                <div className="absolute top-6 left-1/2 -translate-x-1/2 w-72 h-40 rounded-full bg-indigo-500/12 dark:bg-indigo-500/20 blur-3xl pointer-events-none" />
+
+                {/* Top Month & Year Clickable Explorer Pill + "আজে ফিরুন" Shortcut */}
+                <div className="w-full px-4 flex items-center justify-between gap-2 z-20 mb-1">
                     <button
-                        onClick={() => setShowPicker(true)}
-                        className={`px-3 py-1.5 rounded-xl border text-xs font-black tracking-widest uppercase transition-all active:scale-95 flex items-center space-x-1 ${
-                            theme === 'dark'
-                                ? 'bg-gray-900 border-gray-800 text-white hover:bg-gray-800 hover:border-purple-500/30'
-                                : 'bg-gray-50 border-gray-200 text-black hover:bg-gray-100 hover:border-purple-300'
+                        type="button"
+                        onClick={() => setShowExplorerModal(true)}
+                        style={{ touchAction: 'manipulation' }}
+                        className={`flex items-center gap-2.5 pl-2.5 pr-3.5 py-2 rounded-2xl border transition-all active:scale-95 cursor-pointer shadow-xs ${
+                            isDark
+                                ? 'bg-gray-900/90 border-indigo-500/35 text-white hover:border-indigo-400'
+                                : 'bg-white border-indigo-200/90 text-indigo-950 hover:border-indigo-400'
                         }`}
-                        title={language === 'bn' ? 'মাস ও বছর সিলেক্ট করুন' : 'Select Month & Year'}
+                        title={language === 'bn' ? 'পূর্ণাঙ্গ মাস ও সাল দেখুন' : 'Open Full Month Explorer'}
                     >
-                        <span>{monthName} {language === 'bn' ? toBengaliNumber(year) : year}</span>
-                        <span className="text-[10px] text-purple-500 ml-1">▼</span>
+                        <ColorfulWallCalendarIcon size={24} className="shrink-0" />
+                        <div className="text-left leading-tight">
+                            <div className="flex items-center gap-1 text-sm sm:text-[15px] font-black leading-[1.4] overflow-visible">
+                                <span>{monthName} {fmtNum(year)}</span>
+                                <span className="text-indigo-500 dark:text-amber-300 text-xs">▾</span>
+                            </div>
+                            <span className="text-[10px] font-semibold text-indigo-500/85 dark:text-indigo-300/85 block leading-[1.3]">
+                                {language === 'bn' ? 'ট্যাপ করে পুরো মাস দেখুন' : 'Tap for full month'}
+                            </span>
+                        </div>
                     </button>
 
-                    <div className="flex space-x-1">
+                    {!isSelectedToday ? (
                         <button
-                            onClick={handleNextMonth}
-                            className={`p-1.5 rounded-lg border transition-all active:scale-90 ${
-                                theme === 'dark'
-                                    ? 'bg-gray-900 border-gray-800 text-gray-400 hover:text-purple-400 hover:border-purple-500/30'
-                                    : 'bg-gray-50 border-gray-200 text-gray-600 hover:text-purple-600 hover:border-purple-300'
-                            }`}
-                            title={language === 'bn' ? 'পরবর্তী মাস' : 'Next Month'}
+                            type="button"
+                            onClick={handleReturnToToday}
+                            style={{ touchAction: 'manipulation' }}
+                            className="px-3 py-2 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-600 text-white text-xs font-bold leading-[1.4] overflow-visible inline-flex items-center gap-1.5 shadow-md shadow-emerald-600/25 active:scale-95 transition-transform cursor-pointer shrink-0"
                         >
-                            <ChevronRight size={14} />
+                            <RotateCcw size={13} />
+                            <span>{language === 'bn' ? 'আজে ফিরুন' : 'Today'}</span>
                         </button>
-                        <button
-                            onClick={handleNextYear}
-                            className={`p-1.5 rounded-lg border transition-all active:scale-90 ${
-                                theme === 'dark'
-                                    ? 'bg-gray-900 border-gray-800 text-gray-400 hover:text-purple-400 hover:border-purple-500/30'
-                                    : 'bg-gray-50 border-gray-200 text-gray-600 hover:text-purple-600 hover:border-purple-300'
+                    ) : (
+                        <div
+                            className={`px-3 py-1.5 rounded-full text-[11px] font-bold leading-[1.4] overflow-visible border ${
+                                isDark
+                                    ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
+                                    : 'bg-emerald-50 border-emerald-200 text-emerald-700'
                             }`}
-                            title={language === 'bn' ? 'পরবর্তী বছর' : 'Next Year'}
                         >
-                            <ChevronsRight size={14} />
-                        </button>
-                    </div>
+                            {language === 'bn' ? 'আজকের দিন' : 'Today Active'}
+                        </div>
+                    )}
                 </div>
 
-                {/* 2. Weekdays Header and Days Grid (Grouped together sequentially with fade transition) */}
-                <AnimatePresence mode="wait">
-                    <motion.div
-                        key={`${year}-${month}`}
-                        initial={{ opacity: 0.85, scale: 0.99 }}
-                        animate={{ opacity: 1, scale: 1 }}
-                        exit={{ opacity: 0.85, scale: 0.99 }}
-                        transition={{ duration: 0.12, ease: "easeOut" }}
-                        className="flex flex-col justify-start items-center w-full"
+                {/* Half-Wheel Curved Arc Dial Viewport */}
+                <div className="relative w-full h-[156px] flex items-start justify-center overflow-hidden">
+                    {/* Semi-Circular Dial Track & Center Pointer SVG Backdrop */}
+                    <svg
+                        viewBox="0 0 400 165"
+                        preserveAspectRatio="none"
+                        className="absolute inset-x-0 top-0 w-full h-full pointer-events-none z-0"
+                        aria-hidden="true"
                     >
-                        {/* Weekdays Header */}
-                        <div className="grid grid-cols-7 gap-0.5 text-center mb-1.5 w-full z-10">
-                            {daysOfWeek.map((day) => (
-                                <div key={day} className={`text-[10px] font-black tracking-wider ${theme === 'dark' ? 'text-gray-500' : 'text-gray-450'}`}>
-                                    {day}
-                                </div>
-                            ))}
-                        </div>
+                        <defs>
+                            <linearGradient id="halfWheelArcStroke" x1="0" y1="0" x2="1" y2="0">
+                                <stop offset="0%" stopColor={isDark ? '#6366F1' : '#818CF8'} stopOpacity="0" />
+                                <stop offset="50%" stopColor={isDark ? '#A78BFA' : '#6366F1'} stopOpacity="0.45" />
+                                <stop offset="100%" stopColor={isDark ? '#6366F1' : '#818CF8'} stopOpacity="0" />
+                            </linearGradient>
+                            <radialGradient id="halfWheelCenterGlow" cx="50%" cy="22%" r="48%">
+                                <stop offset="0%" stopColor={isDark ? '#818CF8' : '#6366F1'} stopOpacity="0.2" />
+                                <stop offset="100%" stopColor={isDark ? '#818CF8' : '#6366F1'} stopOpacity="0" />
+                            </radialGradient>
+                        </defs>
+                        {/* Soft center halo */}
+                        <ellipse cx="200" cy="48" rx="185" ry="95" fill="url(#halfWheelCenterGlow)" />
+                        {/* Outer curved wheel rim */}
+                        <path
+                            d="M 8 152 Q 200 18 392 152"
+                            fill="none"
+                            stroke="url(#halfWheelArcStroke)"
+                            strokeWidth="2.2"
+                        />
+                        {/* Inner dashed dial ring */}
+                        <path
+                            d="M 38 162 Q 200 46 362 162"
+                            fill="none"
+                            stroke="url(#halfWheelArcStroke)"
+                            strokeWidth="1.2"
+                            strokeDasharray="4 6"
+                        />
+                        {/* Center top pointer triangle */}
+                        <polygon points="195,4 205,4 200,11" fill={isDark ? '#FDE047' : '#6366F1'} />
+                    </svg>
 
-                        {/* Days Grid */}
-                        <div className="grid grid-cols-7 gap-0.5 gap-y-0.5 z-10 justify-items-center w-full">
-                            {renderDays()}
-                        </div>
-                    </motion.div>
-                </AnimatePresence>
+                    {/* Left & Right Atmospheric Edge-Fade Gradient Masks */}
+                    <div
+                        className={`absolute inset-y-0 left-0 w-14 pointer-events-none z-30 ${
+                            isDark
+                                ? 'bg-gradient-to-r from-slate-950 via-slate-950/70 to-transparent'
+                                : 'bg-gradient-to-r from-indigo-50/95 via-white/65 to-transparent'
+                        }`}
+                    />
+                    <div
+                        className={`absolute inset-y-0 right-0 w-14 pointer-events-none z-30 ${
+                            isDark
+                                ? 'bg-gradient-to-l from-slate-950 via-slate-950/70 to-transparent'
+                                : 'bg-gradient-to-l from-indigo-50/95 via-white/65 to-transparent'
+                        }`}
+                    />
 
-                {/* 3. Info Card (Sits immediately below the Days Grid) */}
-                <div className={`w-full rounded-2xl p-3 mt-1 z-10 border transition-all duration-300 ${
-                    theme === 'dark' 
-                        ? 'bg-gray-900/50 border-purple-500/10 text-white' 
-                        : 'bg-purple-50/40 border-purple-100 text-black'
-                }`}>
-                    <div className="flex items-center justify-between space-x-3.5 min-w-0">
-                        {/* Left Side: Date Info Details */}
-                        <div className="flex-1 min-w-0 space-y-1.5">
-                            <div className="flex justify-between items-center border-b border-gray-900/10 dark:border-gray-800 pb-1">
-                                <span className="text-[9px] font-bold text-purple-500/70 dark:text-purple-400/70 uppercase tracking-widest">
-                                    {language === 'bn' ? 'তারিখ ও বার' : 'Date & Day'}
-                                </span>
-                                <span className={`text-xs font-black truncate max-w-[120px] ${theme === 'dark' ? 'text-white' : 'text-black'}`}>
-                                    {dayNameStr}
-                                </span>
-                            </div>
-                            <div className="text-base font-black text-purple-600 dark:text-purple-300 truncate">
-                                {formattedSelectedDate}
-                            </div>
-                            <div className="grid grid-cols-2 gap-2 pt-1">
-                                <div>
-                                    <p className="text-[8px] text-gray-400 font-bold uppercase tracking-widest">
-                                        {language === 'bn' ? 'বছরের দিন' : 'Day of Year'}
-                                    </p>
-                                    <p className={`text-xs font-black ${theme === 'dark' ? 'text-white' : 'text-black'}`}>
-                                        {dayOfYearNum}{language === 'bn' ? 'তম' : ''}
-                                    </p>
-                                </div>
-                                <div>
-                                    <p className="text-[8px] text-gray-400 font-bold uppercase tracking-widest">
-                                        {language === 'bn' ? 'দিন বাকি' : 'Remaining'}
-                                    </p>
-                                    <p className="text-xs font-black text-teal-600 dark:text-teal-400">
-                                        {daysRemainingNum} {language === 'bn' ? 'দিন' : 'Days'}
-                                    </p>
-                                </div>
-                            </div>
-                        </div>
-
-                        {/* Right Side: Percentage Progress Circle Integration */}
-                        <div className="flex flex-col items-center justify-center shrink-0 border-l border-gray-900/10 dark:border-gray-800 pl-3">
-                            <span className="text-[8px] text-gray-400 font-bold uppercase tracking-widest mb-1.5">
-                                {language === 'bn' ? 'বছর পার' : 'Progress'}
-                            </span>
-                            <div className="relative flex items-center justify-center w-12 h-12 select-none">
-                                <svg className="w-full h-full transform -rotate-90">
-                                    <circle
-                                        cx="24"
-                                        cy="24"
-                                        r={radius}
-                                        className="stroke-gray-200 dark:stroke-gray-800 fill-none"
-                                        strokeWidth={strokeWidth}
-                                    />
-                                    <circle
-                                        cx="24"
-                                        cy="24"
-                                        r={radius}
-                                        className="stroke-purple-600 dark:stroke-purple-400 fill-none"
-                                        strokeWidth={strokeWidth}
-                                        strokeDasharray={circumference}
-                                        strokeDashoffset={strokeDashoffset}
-                                        strokeLinecap="round"
-                                    />
-                                </svg>
-                                <span className="absolute text-[10px] font-black text-purple-600 dark:text-purple-400">
-                                    {yearProgressPercent}%
-                                </span>
-                            </div>
-                        </div>
+                    {/* Interactive Horizontal Scroll-Snap Wheel Track */}
+                    <div
+                        ref={wheelContainerRef}
+                        style={{
+                            scrollSnapType: 'x mandatory',
+                            WebkitOverflowScrolling: 'touch',
+                            touchAction: 'pan-x pan-y',
+                            paddingLeft: `calc(50% - ${WHEEL_ITEM_WIDTH / 2}px)`,
+                            paddingRight: `calc(50% - ${WHEEL_ITEM_WIDTH / 2}px)`,
+                        }}
+                        className="relative z-10 w-full h-full flex items-start overflow-x-auto no-scrollbar"
+                    >
+                        {wheelDays.map((item, idx) => (
+                            <HalfWheelDayCard
+                                key={item.key}
+                                item={item}
+                                isCenterSelected={idx === selectedWheelIndex}
+                                language={language}
+                                isDark={isDark}
+                                onTap={() => handleWheelCardTap(idx, item)}
+                                cardRef={(el) => {
+                                    cardRefs.current[idx] = el;
+                                }}
+                            />
+                        ))}
                     </div>
                 </div>
 
-                {/* 4. Month Progress & Dashboard Card */}
-                <div className={`w-full rounded-3xl p-4 sm:p-5 z-10 border transition-all duration-300 relative group ${
-                    theme === 'dark' 
-                        ? 'bg-gradient-to-br from-purple-950/95 via-indigo-950/85 to-slate-950 border-purple-500/30 text-white shadow-2xl shadow-purple-950/40' 
-                        : 'bg-gradient-to-br from-purple-600 via-indigo-600 to-purple-800 text-white shadow-xl shadow-purple-500/25 border-purple-400/30'
-                }`}>
-                    {/* Background Decorative Lighting */}
-                    <div className="absolute -top-12 -right-12 w-44 h-44 bg-purple-500/20 rounded-full blur-3xl pointer-events-none" />
-                    <div className="absolute -bottom-12 -left-12 w-44 h-44 bg-indigo-500/20 rounded-full blur-3xl pointer-events-none" />
-                    <Calendar className="absolute -right-6 -bottom-6 opacity-5 w-48 h-48 pointer-events-none rotate-12 transition-transform duration-700 group-hover:scale-105" />
+                {/* Subtle Swipe Hint */}
+                <p className={`text-[10.5px] font-medium -mt-2 mb-2 z-20 leading-[1.4] ${isDark ? 'text-indigo-300/70' : 'text-indigo-500/80'}`}>
+                    {language === 'bn' ? '← আঙুল দিয়ে চাকা ঘুরিয়ে তারিখ বদলান →' : '← Swipe wheel to change date →'}
+                </p>
 
-                    <div className="relative z-10 space-y-4">
-                        {/* Header: Month Name, Subtitle & Circular Progress */}
+                {/* ===================================================================== */}
+                {/* SECTION 2: SELECTED DATE & YEAR TRACKER SUMMARY CARD                  */}
+                {/* ===================================================================== */}
+                <div className="w-full px-4 z-20">
+                    <div
+                        className={`w-full rounded-2xl p-3.5 border transition-colors ${
+                            isDark
+                                ? 'bg-gray-900/80 border-indigo-500/25 text-white'
+                                : 'bg-white/95 border-indigo-100 text-gray-900 shadow-xs'
+                        }`}
+                    >
                         <div className="flex items-center justify-between gap-3">
-                            <div className="space-y-1.5 min-w-0 flex-1 flex flex-col justify-center">
-                                <div className={`inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider w-fit ${
-                                    theme === 'dark' 
-                                        ? 'bg-purple-500/20 text-purple-300 border border-purple-500/30' 
-                                        : 'bg-white/20 text-white backdrop-blur-md'
-                                }`}>
-                                    <svg width="13" height="13" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-                                        <circle cx="10" cy="10" r="8.5" fill="#FDE047" />
-                                        <path d="M6.5 10.2L8.8 12.5L13.8 7.5" stroke="#065F46" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+                            {/* Left: Selected Date Details */}
+                            <div className="flex-1 min-w-0 space-y-1.5">
+                                <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-indigo-500/10">
+                                    <div className="flex items-center gap-1.5 min-w-0">
+                                        <ColorfulYearTrackerIcon size={18} className="shrink-0" />
+                                        <span className="text-[11px] font-bold text-indigo-600 dark:text-indigo-300 leading-[1.4] truncate">
+                                            {language === 'bn' ? 'নির্বাচিত তারিখ ও বার' : 'Selected Date'}
+                                        </span>
+                                    </div>
+                                    <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-indigo-100 dark:bg-indigo-900/60 text-indigo-800 dark:text-indigo-200 leading-[1.35] shrink-0">
+                                        {dayNameStr}
+                                    </span>
+                                </div>
+
+                                <div className="text-base sm:text-[17px] font-black text-indigo-950 dark:text-white leading-[1.45] overflow-visible truncate">
+                                    {formattedSelectedDate}
+                                </div>
+
+                                <div className="grid grid-cols-2 gap-2 pt-0.5">
+                                    <div className={`px-2.5 py-1.5 rounded-xl ${isDark ? 'bg-gray-800/80' : 'bg-emerald-50/80'}`}>
+                                        <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300 block leading-[1.35]">
+                                            {language === 'bn' ? 'বছরের অতিবাহিত' : 'Day of Year'}
+                                        </span>
+                                        <span className="text-xs sm:text-sm font-black text-emerald-900 dark:text-white leading-[1.45] overflow-visible">
+                                            {fmtNum(dayOfYearNum)}{language === 'bn' ? 'তম দিন' : 'th Day'}
+                                        </span>
+                                    </div>
+                                    <div className={`px-2.5 py-1.5 rounded-xl ${isDark ? 'bg-gray-800/80' : 'bg-sky-50/80'}`}>
+                                        <span className="text-[10px] font-bold text-sky-700 dark:text-sky-300 block leading-[1.35]">
+                                            {language === 'bn' ? 'বছরের বাকি' : 'Year Left'}
+                                        </span>
+                                        <span className="text-xs sm:text-sm font-black text-sky-900 dark:text-sky-200 leading-[1.45] overflow-visible">
+                                            {fmtNum(daysRemainingNum)} {language === 'bn' ? 'দিন' : 'Days'}
+                                        </span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* Right: Circular Year Progress Ring */}
+                            <div className="flex flex-col items-center justify-center shrink-0 pl-2.5 border-l border-indigo-500/15">
+                                <span className="text-[10px] font-bold text-gray-500 dark:text-gray-400 mb-1 leading-[1.3]">
+                                    {language === 'bn' ? 'বছর পার' : 'Year'}
+                                </span>
+                                <div className="relative flex items-center justify-center w-14 h-14 select-none">
+                                    <svg className="w-full h-full transform -rotate-90" viewBox="0 0 52 52">
+                                        <circle
+                                            cx="26"
+                                            cy="26"
+                                            r={radius}
+                                            className="stroke-indigo-100 dark:stroke-gray-800 fill-none"
+                                            strokeWidth={strokeWidth}
+                                        />
+                                        <circle
+                                            cx="26"
+                                            cy="26"
+                                            r={radius}
+                                            className="stroke-indigo-600 dark:stroke-violet-400 fill-none"
+                                            strokeWidth={strokeWidth}
+                                            strokeDasharray={circumference}
+                                            strokeDashoffset={strokeDashoffset}
+                                            strokeLinecap="round"
+                                        />
                                     </svg>
-                                    <span>{language === 'bn' ? 'চলতি মাসের অগ্রগতি' : 'Month Progress'}</span>
-                                </div>
-                                
-                                <h3 className="text-xl sm:text-2xl font-black text-white tracking-tight leading-snug break-words">
-                                    {monthName} {year}
-                                </h3>
-
-                                <p className={`text-[11px] sm:text-xs font-semibold leading-relaxed break-words ${
-                                    theme === 'dark' ? 'text-purple-200/90' : 'text-purple-100'
-                                }`}>
-                                    {language === 'bn' 
-                                        ? `মোট দিন: ${monthProgressData.totalDays} দিন | অতিক্রান্ত: ${monthProgressData.passedDays} দিন | বাকি: ${monthProgressData.remainingDays} দিন` 
-                                        : `Total: ${monthProgressData.totalDays} Days | Passed: ${monthProgressData.passedDays} Days | Left: ${monthProgressData.remainingDays} Days`
-                                    }
-                                </p>
-                            </div>
-
-                            {/* Circular Progress Indicator (Always English Digits) */}
-                            <div className="relative flex items-center justify-center w-[74px] h-[74px] shrink-0 select-none">
-                                <svg className="w-full h-full transform -rotate-90">
-                                    <circle
-                                        cx="37"
-                                        cy="37"
-                                        r="30"
-                                        className={theme === 'dark' ? 'stroke-purple-950/80 fill-none' : 'stroke-white/20 fill-none'}
-                                        strokeWidth="6"
-                                    />
-                                    <circle
-                                        cx="37"
-                                        cy="37"
-                                        r="30"
-                                        className={theme === 'dark' ? 'stroke-purple-400 fill-none drop-shadow-[0_0_8px_rgba(192,132,252,0.4)]' : 'stroke-white fill-none'}
-                                        strokeWidth="6"
-                                        strokeDasharray={2 * Math.PI * 30}
-                                        strokeDashoffset={(2 * Math.PI * 30) - (monthProgressData.percentage / 100) * (2 * Math.PI * 30)}
-                                        strokeLinecap="round"
-                                    />
-                                </svg>
-                                <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-                                    <span className="text-sm sm:text-base font-black text-white leading-none">
-                                        {monthProgressData.percentage}%
+                                    <span className="absolute text-xs font-black text-indigo-700 dark:text-violet-300 leading-none">
+                                        {fmtNum(yearProgressPercent)}%
                                     </span>
-                                    <span className={`text-[8px] font-bold mt-0.5 leading-none ${theme === 'dark' ? 'text-purple-300' : 'text-purple-100'}`}>
-                                        {language === 'bn' ? 'সমাপ্ত' : 'Passed'}
-                                    </span>
-                                </div>
-                            </div>
-                        </div>
-
-                        {/* Detailed Statistics Grid (4-Grid / 2-Columns) - Always Pure English Digits */}
-                        <div className="grid grid-cols-2 gap-2.5 pt-1 overflow-visible" style={{ overflow: 'visible' }}>
-                            {/* 1. Days Remaining */}
-                            <div 
-                                className={`p-3.5 sm:px-4 sm:py-3.5 rounded-2xl border transition-all flex flex-col justify-between overflow-visible ${
-                                    theme === 'dark'
-                                        ? 'bg-purple-900/30 border-purple-500/25 hover:bg-purple-900/40'
-                                        : 'bg-white/20 border-white/25 hover:bg-white/25'
-                                } backdrop-blur-md`}
-                                style={{ height: 'auto', minHeight: 'fit-content', overflow: 'visible' }}
-                            >
-                                <div className="overflow-visible" style={{ overflow: 'visible' }}>
-                                    <div className="flex items-center space-x-1.5 mb-1.5 overflow-visible">
-                                        <div className="p-1 rounded-lg bg-teal-400/20 text-teal-300 shrink-0">
-                                            <Clock size={13} />
-                                        </div>
-                                        <span 
-                                            className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-teal-200/90"
-                                            style={{ display: 'inline-block', lineHeight: 1.8, paddingTop: '2px', paddingBottom: '4px', overflow: 'visible' }}
-                                        >
-                                            {language === 'bn' ? 'অবশিষ্ট দিন' : 'Days Left'}
-                                        </span>
-                                    </div>
-                                    <div 
-                                        className="text-xs sm:text-sm font-black text-white break-words flex items-center overflow-visible"
-                                        style={{ display: 'inline-block', lineHeight: 1.8, paddingTop: '3px', paddingBottom: '5px', overflow: 'visible' }}
-                                    >
-                                        {language === 'bn' 
-                                            ? `${monthProgressData.remainingDays} দিন বাকি` 
-                                            : `${monthProgressData.remainingDays} Days Left`
-                                        }
-                                    </div>
-                                </div>
-                                <div 
-                                    className="text-[10px] sm:text-[11px] font-medium text-teal-100/90 break-words pt-1.5 mt-1 border-t border-white/10 flex items-center overflow-visible"
-                                    style={{ display: 'inline-block', lineHeight: 1.8, paddingTop: '4px', paddingBottom: '4px', overflow: 'visible' }}
-                                >
-                                    {language === 'bn' 
-                                        ? `অতিক্রান্ত: ${monthProgressData.passedDays} দিন` 
-                                        : `Passed: ${monthProgressData.passedDays} days`
-                                    }
-                                </div>
-                            </div>
-
-                            {/* 2. Month Passed % */}
-                            <div 
-                                className={`p-3.5 sm:px-4 sm:py-3.5 rounded-2xl border transition-all flex flex-col justify-between overflow-visible ${
-                                    theme === 'dark'
-                                        ? 'bg-purple-900/30 border-purple-500/25 hover:bg-purple-900/40'
-                                        : 'bg-white/20 border-white/25 hover:bg-white/25'
-                                } backdrop-blur-md`}
-                                style={{ height: 'auto', minHeight: 'fit-content', overflow: 'visible' }}
-                            >
-                                <div className="overflow-visible" style={{ overflow: 'visible' }}>
-                                    <div className="flex items-center space-x-1.5 mb-1.5 overflow-visible">
-                                        <div className="p-1 rounded-lg bg-amber-400/20 text-amber-300 shrink-0">
-                                            <TrendingUp size={13} />
-                                        </div>
-                                        <span 
-                                            className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-amber-200/90"
-                                            style={{ display: 'inline-block', lineHeight: 1.8, paddingTop: '2px', paddingBottom: '4px', overflow: 'visible' }}
-                                        >
-                                            {language === 'bn' ? 'অগ্রগতি শতাংশ' : 'Month Progress'}
-                                        </span>
-                                    </div>
-                                    <div 
-                                        className="text-xs sm:text-sm font-black text-white break-words flex items-center overflow-visible"
-                                        style={{ display: 'inline-block', lineHeight: 1.8, paddingTop: '3px', paddingBottom: '5px', overflow: 'visible' }}
-                                    >
-                                        {language === 'bn' 
-                                            ? `${monthProgressData.percentage}% সমাপ্ত` 
-                                            : `${monthProgressData.percentage}% Done`
-                                        }
-                                    </div>
-                                </div>
-                                <div 
-                                    className="text-[10px] sm:text-[11px] font-medium text-amber-100/90 break-words pt-1.5 mt-1 border-t border-white/10 flex items-center overflow-visible"
-                                    style={{ display: 'inline-block', lineHeight: 1.8, paddingTop: '4px', paddingBottom: '4px', overflow: 'visible' }}
-                                >
-                                    {language === 'bn' 
-                                        ? `${100 - monthProgressData.percentage}% বাকি রয়েছে` 
-                                        : `${100 - monthProgressData.percentage}% remaining`
-                                    }
-                                </div>
-                            </div>
-
-                            {/* 3. Fridays / Holidays */}
-                            <div 
-                                className={`p-3.5 sm:px-4 sm:py-3.5 rounded-2xl border transition-all flex flex-col justify-between overflow-visible ${
-                                    theme === 'dark'
-                                        ? 'bg-purple-900/30 border-purple-500/25 hover:bg-purple-900/40'
-                                        : 'bg-white/20 border-white/25 hover:bg-white/25'
-                                } backdrop-blur-md`}
-                                style={{ height: 'auto', minHeight: 'fit-content', overflow: 'visible' }}
-                            >
-                                <div className="overflow-visible" style={{ overflow: 'visible' }}>
-                                    <div className="flex items-center space-x-1.5 mb-1.5 overflow-visible">
-                                        <div className="p-1 rounded-lg bg-rose-400/20 text-rose-300 shrink-0">
-                                            <Coffee size={13} />
-                                        </div>
-                                        <span 
-                                            className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-rose-200/90"
-                                            style={{ display: 'inline-block', lineHeight: 1.8, paddingTop: '2px', paddingBottom: '4px', overflow: 'visible' }}
-                                        >
-                                            {language === 'bn' ? 'সাপ্তাহিক ছুটি' : 'Weekly Holidays'}
-                                        </span>
-                                    </div>
-                                    <div 
-                                        className="text-xs sm:text-sm font-black text-white break-words flex items-center overflow-visible"
-                                        style={{ display: 'inline-block', lineHeight: 1.8, paddingTop: '3px', paddingBottom: '5px', overflow: 'visible' }}
-                                    >
-                                        {language === 'bn' 
-                                            ? `মোট ${monthProgressData.totalFridays}টি শুক্রবার` 
-                                            : `Total ${monthProgressData.totalFridays} Fridays`
-                                        }
-                                    </div>
-                                </div>
-                                <div 
-                                    className="text-[10px] sm:text-[11px] font-medium text-rose-100/90 break-words pt-1.5 mt-1 border-t border-white/10 flex items-center overflow-visible"
-                                    style={{ display: 'inline-block', lineHeight: 1.8, paddingTop: '4px', paddingBottom: '4px', overflow: 'visible' }}
-                                >
-                                    {language === 'bn' 
-                                        ? `${monthProgressData.fridaysPassed}টি পার (${monthProgressData.fridaysRemaining}টি বাকি)` 
-                                        : `${monthProgressData.fridaysPassed} passed (${monthProgressData.fridaysRemaining} left)`
-                                    }
-                                </div>
-                            </div>
-
-                            {/* 4. Working Days */}
-                            <div 
-                                className={`p-3.5 sm:px-4 sm:py-3.5 rounded-2xl border transition-all flex flex-col justify-between overflow-visible ${
-                                    theme === 'dark'
-                                        ? 'bg-purple-900/30 border-purple-500/25 hover:bg-purple-900/40'
-                                        : 'bg-white/20 border-white/25 hover:bg-white/25'
-                                } backdrop-blur-md`}
-                                style={{ height: 'auto', minHeight: 'fit-content', overflow: 'visible' }}
-                            >
-                                <div className="overflow-visible" style={{ overflow: 'visible' }}>
-                                    <div className="flex items-center space-x-1.5 mb-1.5 overflow-visible">
-                                        <div className="p-1 rounded-lg bg-indigo-400/20 text-indigo-300 shrink-0">
-                                            <Briefcase size={13} />
-                                        </div>
-                                        <span 
-                                            className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-indigo-200/90"
-                                            style={{ display: 'inline-block', lineHeight: 1.8, paddingTop: '2px', paddingBottom: '4px', overflow: 'visible' }}
-                                        >
-                                            {language === 'bn' ? 'মোট কর্মদিবস' : 'Working Days'}
-                                        </span>
-                                    </div>
-                                    <div 
-                                        className="text-xs sm:text-sm font-black text-white break-words flex items-center overflow-visible"
-                                        style={{ display: 'inline-block', lineHeight: 1.8, paddingTop: '3px', paddingBottom: '5px', overflow: 'visible' }}
-                                    >
-                                        {language === 'bn' 
-                                            ? `ওয়ার্কিং ডে: ${monthProgressData.totalWorkingDays} দিন` 
-                                            : `Work: ${monthProgressData.totalWorkingDays} Days`
-                                        }
-                                    </div>
-                                </div>
-                                <div 
-                                    className="text-[10px] sm:text-[11px] font-medium text-indigo-100/90 break-words pt-1.5 mt-1 border-t border-white/10 flex items-center overflow-visible"
-                                    style={{ display: 'inline-block', lineHeight: 1.8, paddingTop: '4px', paddingBottom: '4px', overflow: 'visible' }}
-                                >
-                                    {language === 'bn' 
-                                        ? `${monthProgressData.workingDaysPassed} দিন অতিবাহিত` 
-                                        : `${monthProgressData.workingDaysPassed} days completed`
-                                    }
                                 </div>
                             </div>
                         </div>
@@ -657,104 +631,199 @@ const CustomCalendar = () => {
                 </div>
             </div>
 
-            {/* Clickable Month-Year Picker Dialog (React Portal -> document.body, z-[9999]) */}
-            {typeof document !== 'undefined' && createPortal(
-                <AnimatePresence>
-                    {showPicker && (
-                        <motion.div
-                            initial={{ opacity: 0 }}
-                            animate={{ opacity: 1 }}
-                            exit={{ opacity: 0 }}
-                            transition={{ duration: 0.2 }}
-                            onClick={() => setShowPicker(false)}
-                            className="fixed inset-0 w-screen h-screen h-[100dvh] bg-black/70 backdrop-blur-xs z-[9999] flex items-center justify-center p-4 font-siliguri"
-                        >
-                            <motion.div
-                                initial={{ scale: 0.93, opacity: 0 }}
-                                animate={{ scale: 1, opacity: 1 }}
-                                exit={{ scale: 0.93, opacity: 0 }}
-                                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-                                onClick={(e) => e.stopPropagation()}
-                                className="bg-gray-950 border border-purple-500/20 rounded-[2.5rem] p-6 w-full max-w-sm flex flex-col max-h-[82dvh] text-white shadow-2xl"
-                            >
-                            <div className="flex justify-between items-center mb-4 pb-2 border-b border-gray-900">
-                                <h3 className="text-sm font-black text-purple-400 uppercase tracking-wider">
-                                    {language === 'bn' ? 'মাস ও বছর নির্বাচন করুন' : 'Select Month & Year'}
-                                </h3>
-                                <button 
-                                    onClick={() => setShowPicker(false)} 
-                                    className="text-gray-400 hover:text-white p-1 rounded-full hover:bg-gray-900 transition-colors"
+            {/* ===================================================================== */}
+            {/* SECTION 3: UPGRADED MONTHLY PROGRESS & COLORFUL STATS DASHBOARD       */}
+            {/* ===================================================================== */}
+            <div className="w-full px-1 space-y-3.5">
+                {/* Monthly Progress Hero Card */}
+                <div
+                    className={`w-full rounded-3xl p-4 sm:p-5 border relative overflow-hidden transition-colors ${
+                        isDark
+                            ? 'bg-gradient-to-br from-indigo-950 via-violet-950 to-slate-950 border-indigo-500/30 text-white shadow-xl'
+                            : 'bg-gradient-to-br from-indigo-600 via-violet-600 to-purple-700 border-indigo-400/40 text-white shadow-lg shadow-indigo-500/20'
+                    }`}
+                >
+                    <div className="absolute -top-12 -right-10 w-40 h-40 rounded-full bg-amber-400/15 blur-3xl pointer-events-none" />
+                    <div className="absolute -bottom-14 -left-10 w-40 h-40 rounded-full bg-emerald-400/15 blur-3xl pointer-events-none" />
+
+                    <div className="relative z-10 space-y-3.5">
+                        {/* Header Row */}
+                        <div className="flex items-center justify-between gap-3">
+                            <div className="flex items-center gap-3 min-w-0">
+                                <div className="w-11 h-11 rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0 shadow-inner">
+                                    <ColorfulProgressChartIcon size={28} />
+                                </div>
+                                <div className="min-w-0">
+                                    <span className="inline-block text-[10.5px] font-bold px-2.5 py-0.5 rounded-full bg-white/15 border border-white/20 text-amber-200 leading-[1.4]">
+                                        {language === 'bn' ? 'মাসের অগ্রগতি ট্র্যাকার' : 'Monthly Progress'}
+                                    </span>
+                                    <h3 className="text-lg sm:text-xl font-black text-white leading-[1.4] mt-0.5 truncate overflow-visible">
+                                        {monthName} {fmtNum(year)}
+                                    </h3>
+                                </div>
+                            </div>
+
+                            {/* Crisp Percentage Badge */}
+                            <div className="px-3 py-1.5 rounded-2xl bg-white/18 border border-white/25 backdrop-blur-xs text-center shrink-0">
+                                <span className="block text-lg font-black text-amber-200 leading-[1.2] overflow-visible">
+                                    {fmtNum(monthProgressData.percentage)}%
+                                </span>
+                                <span className="block text-[9.5px] font-bold text-indigo-100 leading-[1.2] mt-0.5">
+                                    {language === 'bn' ? 'সমাপ্ত' : 'Done'}
+                                </span>
+                            </div>
+                        </div>
+
+                        {/* Animated Gradient Progress Bar with Shimmer */}
+                        <div className="space-y-1.5">
+                            <div className="w-full h-3.5 rounded-full bg-black/25 border border-white/15 p-0.5 overflow-hidden">
+                                <div
+                                    style={{ width: `${monthProgressData.percentage}%` }}
+                                    className="relative h-full rounded-full bg-gradient-to-r from-emerald-400 via-teal-300 to-amber-300 transition-all duration-500 overflow-hidden"
                                 >
-                                    <CloseIcon size={20} />
-                                </button>
-                            </div>
-                            
-                            {/* Months Grid */}
-                            <div className="mb-4">
-                                <span className="text-[10px] text-gray-500 font-bold uppercase tracking-widest block mb-2">
-                                    {language === 'bn' ? 'মাস' : 'Month'}
-                                </span>
-                                <div className="grid grid-cols-4 gap-1.5">
-                                    {monthNamesEn.map((mName, idx) => {
-                                        const isSelMonth = month === idx;
-                                        return (
-                                            <button
-                                                key={mName}
-                                                onClick={() => {
-                                                    setCurrentDate(new Date(year, idx, 1));
-                                                }}
-                                                className={`py-1.5 rounded-xl text-xs font-bold transition-all ${
-                                                    isSelMonth 
-                                                        ? 'bg-purple-600 text-white shadow-[0_0_10px_rgba(147,51,234,0.4)]' 
-                                                        : 'bg-gray-900 hover:bg-gray-800 text-gray-300 border border-gray-800/40'
-                                                }`}
-                                            >
-                                                {language === 'bn' ? monthNamesBn[idx].slice(0, 3) : mName.slice(0, 3)}
-                                            </button>
-                                        );
-                                    })}
+                                    <div className="calendar-shimmer-bar absolute inset-y-0 w-1/2 bg-gradient-to-r from-transparent via-white/50 to-transparent" />
                                 </div>
                             </div>
 
-                            {/* Scrollable Years Grid */}
-                            <div className="flex-1 overflow-y-auto pr-1 mb-4 scrollbar-thin">
-                                <span className="text-[10px] text-gray-500 font-bold uppercase tracking-widest block mb-2">
-                                    {language === 'bn' ? 'বছর' : 'Year'}
+                            {/* Balanced Passed vs Remaining Strip */}
+                            <div className="flex items-center justify-between text-[11.5px] font-bold text-indigo-100 leading-[1.45] overflow-visible">
+                                <span>
+                                    {language === 'bn'
+                                        ? `অতিক্রান্ত: ${fmtNum(monthProgressData.passedDays)} দিন`
+                                        : `Elapsed: ${monthProgressData.passedDays}d`}
                                 </span>
-                                <div className="grid grid-cols-3 gap-1.5">
-                                    {Array.from({ length: 111 }, (_, i) => 1950 + i).map((yNum) => {
-                                        const isSelYear = year === yNum;
-                                        return (
-                                            <button
-                                                key={yNum}
-                                                onClick={() => {
-                                                    setCurrentDate(new Date(yNum, month, 1));
-                                                }}
-                                                className={`py-1.5 rounded-xl text-xs font-bold transition-all ${
-                                                    isSelYear 
-                                                        ? 'bg-purple-600 text-white shadow-[0_0_10px_rgba(147,51,234,0.4)]' 
-                                                        : 'bg-gray-900 hover:bg-gray-800 text-gray-300 border border-gray-800/40'
-                                                }`}
-                                            >
-                                                {language === 'bn' ? toBengaliNumber(yNum) : yNum}
-                                            </button>
-                                        );
-                                    })}
-                                </div>
+                                <span className="text-amber-200">
+                                    {language === 'bn'
+                                        ? `মোট ${fmtNum(monthProgressData.totalDays)} দিন`
+                                        : `Total ${monthProgressData.totalDays}d`}
+                                </span>
+                                <span>
+                                    {language === 'bn'
+                                        ? `বাকি: ${fmtNum(monthProgressData.remainingDays)} দিন`
+                                        : `Left: ${monthProgressData.remainingDays}d`}
+                                </span>
                             </div>
+                        </div>
+                    </div>
+                </div>
 
-                            <button
-                                onClick={() => setShowPicker(false)}
-                                className="w-full py-3 bg-purple-600 hover:bg-purple-500 text-white font-bold rounded-2xl shadow-[0_0_15px_rgba(147,51,234,0.5)] transition-all active:scale-95 text-sm"
-                            >
-                                {language === 'bn' ? 'ঠিক আছে' : 'Apply'}
-                            </button>
-                            </motion.div>
-                        </motion.div>
-                    )}
-                </AnimatePresence>,
-                document.body
-            )}
+                {/* 2x2 Colorful Pastel Statistics Grid */}
+                <div className="grid grid-cols-2 gap-3">
+                    {/* 1. Elapsed Days (Emerald) */}
+                    <div
+                        className={`rounded-2xl p-3.5 border border-t-4 border-t-emerald-500 flex flex-col justify-between gap-2 transition-colors ${
+                            isDark
+                                ? 'bg-emerald-950/35 border-emerald-500/25 text-white'
+                                : 'bg-emerald-50/85 border-emerald-200/80 text-emerald-950 shadow-xs'
+                        }`}
+                    >
+                        <div className="flex items-center justify-between gap-1.5">
+                            <span className="text-xs font-bold text-emerald-700 dark:text-emerald-300 leading-[1.45] overflow-visible">
+                                {language === 'bn' ? 'অতিবাহিত দিন' : 'Elapsed Days'}
+                            </span>
+                            <ColorfulElapsedCheckIcon size={26} className="shrink-0" />
+                        </div>
+                        <div className="overflow-visible">
+                            <div className="text-lg font-black text-emerald-900 dark:text-white leading-[1.4] overflow-visible">
+                                {language === 'bn' ? `${fmtNum(monthProgressData.passedDays)} দিন` : `${monthProgressData.passedDays} Days`}
+                            </div>
+                            <p className="text-[11px] font-semibold text-emerald-700/85 dark:text-emerald-300/85 leading-[1.45] mt-0.5 overflow-visible">
+                                {language === 'bn'
+                                    ? `${fmtNum(monthProgressData.percentage)}% মাস শেষ`
+                                    : `${monthProgressData.percentage}% completed`}
+                            </p>
+                        </div>
+                    </div>
+
+                    {/* 2. Remaining Days (Sky Blue + Gold) */}
+                    <div
+                        className={`rounded-2xl p-3.5 border border-t-4 border-t-sky-500 flex flex-col justify-between gap-2 transition-colors ${
+                            isDark
+                                ? 'bg-sky-950/35 border-sky-500/25 text-white'
+                                : 'bg-sky-50/85 border-sky-200/80 text-sky-950 shadow-xs'
+                        }`}
+                    >
+                        <div className="flex items-center justify-between gap-1.5">
+                            <span className="text-xs font-bold text-sky-700 dark:text-sky-300 leading-[1.45] overflow-visible">
+                                {language === 'bn' ? 'অবশিষ্ট দিন' : 'Days Left'}
+                            </span>
+                            <ColorfulRemainingClockIcon size={26} className="shrink-0" />
+                        </div>
+                        <div className="overflow-visible">
+                            <div className="text-lg font-black text-sky-900 dark:text-white leading-[1.4] overflow-visible">
+                                {language === 'bn' ? `${fmtNum(monthProgressData.remainingDays)} দিন` : `${monthProgressData.remainingDays} Days`}
+                            </div>
+                            <p className="text-[11px] font-semibold text-sky-700/85 dark:text-sky-300/85 leading-[1.45] mt-0.5 overflow-visible">
+                                {language === 'bn'
+                                    ? `${fmtNum(100 - monthProgressData.percentage)}% বাকি আছে`
+                                    : `${100 - monthProgressData.percentage}% remaining`}
+                            </p>
+                        </div>
+                    </div>
+
+                    {/* 3. Working Days (Royal Indigo) */}
+                    <div
+                        className={`rounded-2xl p-3.5 border border-t-4 border-t-indigo-500 flex flex-col justify-between gap-2 transition-colors ${
+                            isDark
+                                ? 'bg-indigo-950/35 border-indigo-500/25 text-white'
+                                : 'bg-indigo-50/85 border-indigo-200/80 text-indigo-950 shadow-xs'
+                        }`}
+                    >
+                        <div className="flex items-center justify-between gap-1.5">
+                            <span className="text-xs font-bold text-indigo-700 dark:text-indigo-300 leading-[1.45] overflow-visible">
+                                {language === 'bn' ? 'কর্মদিবস' : 'Working Days'}
+                            </span>
+                            <ColorfulBriefcaseIcon size={26} className="shrink-0" />
+                        </div>
+                        <div className="overflow-visible">
+                            <div className="text-lg font-black text-indigo-900 dark:text-white leading-[1.4] overflow-visible">
+                                {language === 'bn' ? `${fmtNum(monthProgressData.totalWorkingDays)} দিন` : `${monthProgressData.totalWorkingDays} Days`}
+                            </div>
+                            <p className="text-[11px] font-semibold text-indigo-700/85 dark:text-indigo-300/85 leading-[1.45] mt-0.5 overflow-visible">
+                                {language === 'bn'
+                                    ? `${fmtNum(monthProgressData.workingDaysPassed)} দিন পার (${fmtNum(monthProgressData.workingDaysRemaining)} বাকি)`
+                                    : `${monthProgressData.workingDaysPassed} done (${monthProgressData.workingDaysRemaining} left)`}
+                            </p>
+                        </div>
+                    </div>
+
+                    {/* 4. Weekly Holidays / Fridays (Warm Coral-Rose) */}
+                    <div
+                        className={`rounded-2xl p-3.5 border border-t-4 border-t-rose-500 flex flex-col justify-between gap-2 transition-colors ${
+                            isDark
+                                ? 'bg-rose-950/35 border-rose-500/25 text-white'
+                                : 'bg-rose-50/85 border-rose-200/80 text-rose-950 shadow-xs'
+                        }`}
+                    >
+                        <div className="flex items-center justify-between gap-1.5">
+                            <span className="text-xs font-bold text-rose-700 dark:text-rose-300 leading-[1.45] overflow-visible">
+                                {language === 'bn' ? 'সাপ্তাহিক ছুটি' : 'Holidays'}
+                            </span>
+                            <ColorfulHolidaySunIcon size={26} className="shrink-0" />
+                        </div>
+                        <div className="overflow-visible">
+                            <div className="text-lg font-black text-rose-900 dark:text-white leading-[1.4] overflow-visible">
+                                {language === 'bn' ? `${fmtNum(monthProgressData.totalFridays)}টি শুক্রবার` : `${monthProgressData.totalFridays} Fridays`}
+                            </div>
+                            <p className="text-[11px] font-semibold text-rose-700/85 dark:text-rose-300/85 leading-[1.45] mt-0.5 overflow-visible">
+                                {language === 'bn'
+                                    ? `${fmtNum(monthProgressData.fridaysPassed)}টি পার (${fmtNum(monthProgressData.fridaysRemaining)}টি বাকি)`
+                                    : `${monthProgressData.fridaysPassed} passed (${monthProgressData.fridaysRemaining} left)`}
+                            </p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            {/* Full-Month Calendar & Year/Month Explorer Modal (Portal -> document.body, z-[9999]) */}
+            <FullMonthExplorerModal
+                isOpen={showExplorerModal}
+                initialDate={selectedDate}
+                language={language}
+                theme={theme}
+                onClose={() => setShowExplorerModal(false)}
+                onConfirmDate={handleExplorerConfirm}
+            />
         </div>
     );
 };

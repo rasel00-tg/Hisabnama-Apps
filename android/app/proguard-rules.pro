@@ -35,6 +35,7 @@
 }
 
 # Capacitor Official & Community Plugins
+-keep class com.capacitorjs.plugins.app.** { *; }
 -keep class com.capacitorjs.plugins.browser.** { *; }
 -keep class com.capacitorjs.plugins.filesystem.** { *; }
 -keep class com.capacitorjs.plugins.geolocation.** { *; }
@@ -42,6 +43,11 @@
 -keep class com.capacitorjs.plugins.localnotifications.** { *; }
 -keep class com.capacitorjs.plugins.share.** { *; }
 -keep class com.capacitorcommunity.keepawake.** { *; }
+-keep class io.capawesome.capacitorjs.plugins.appupdate.** { *; }
+
+# Google Play Core In-App Updates (Release AAB/APK safety)
+-keep class com.google.android.play.core.** { *; }
+-dontwarn com.google.android.play.core.**
 
 # Cordova Plugin Bridge Compatibility
 -keep class org.apache.cordova.** { *; }
