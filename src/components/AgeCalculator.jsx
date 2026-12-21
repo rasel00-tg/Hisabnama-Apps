@@ -290,42 +290,54 @@ const AgeCalculator = ({ onBack }) => {
     }, [todayISO]);
 
     return (
-        <div className="w-full mx-auto flex flex-col space-y-3.5 pb-8 pt-0 px-1 box-border font-siliguri select-none">
+        <div className="w-full mx-auto flex flex-col pb-8 pt-0 px-0 box-border font-siliguri select-none">
             
-            {/* Topbar: True-Centered Header (40px | 1fr | 40px) without Refresh button */}
-            <div className="grid grid-cols-[40px_1fr_40px] items-center gap-2 py-1 px-1 shrink-0">
-                <div className="flex items-center justify-start">
-                    {onBack ? (
-                        <button
-                            type="button"
-                            onClick={() => { triggerHaptics(); onBack(); }}
-                            style={{ touchAction: 'manipulation' }}
-                            className="w-10 h-10 text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-xl flex items-center justify-center transition-transform active:scale-92 cursor-pointer"
-                            title="ফিরে যান"
-                            aria-label="ফিরে যান"
-                        >
-                            <ArrowLeft size={21} />
-                        </button>
-                    ) : (
-                        <div className="w-10 h-10" aria-hidden="true" />
-                    )}
-                </div>
+            {/* Full-Bleed Colored Top Header (Exact match to Custom Ramadan Header + Android Edge-to-Edge Safe Area) */}
+            <header
+                style={{
+                    paddingTop: 'calc(max(env(safe-area-inset-top, 0px), 14px) + 12px)',
+                }}
+                className="calendar-page-font w-full px-4 pb-3.5 bg-gradient-to-r from-[#0C2D48] via-[#0B3B3C] to-[#162447] text-white shadow-lg border-b border-amber-200/20 shrink-0"
+            >
+                <div className="max-w-lg mx-auto grid grid-cols-[40px_1fr_40px] items-center gap-2">
+                    <div className="flex items-center justify-start">
+                        {onBack ? (
+                            <button
+                                type="button"
+                                onClick={() => { triggerHaptics(); onBack(); }}
+                                style={{ fontFamily: 'inherit', touchAction: 'manipulation' }}
+                                className="w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 active:scale-90 text-white flex items-center justify-center transition-transform cursor-pointer border border-white/20"
+                                title="ফিরে যান"
+                                aria-label="ফিরে যান"
+                            >
+                                <ArrowLeft size={20} />
+                            </button>
+                        ) : (
+                            <div className="w-10 h-10" aria-hidden="true" />
+                        )}
+                    </div>
 
-                <div className="text-center min-w-0">
-                    <h1 className="text-xl sm:text-2xl font-black text-gray-900 dark:text-white inline-flex items-center justify-center space-x-2">
-                        <span>{language === 'bn' ? 'বয়স ক্যালকুলেটর' : 'Age Calculator'}</span>
-                        <span className="text-[10px] uppercase font-black tracking-wider px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-300/60 dark:border-emerald-800/80">
-                            PRO
-                        </span>
-                    </h1>
-                    <p className="text-xs font-semibold text-gray-500 dark:text-gray-400">
-                        {language === 'bn' ? 'আপনার বয়স ও পূর্ণাঙ্গ জীবন পরিসংখ্যান' : 'Accurate age and complete life statistics'}
-                    </p>
-                </div>
+                    <div className="text-center min-w-0">
+                        <h1 className="inline-flex items-center justify-center gap-1.5 max-w-full leading-[1.45] overflow-visible">
+                            <span className="text-lg sm:text-xl font-black text-white tracking-wide truncate overflow-visible">
+                                {language === 'bn' ? 'বয়স ক্যালকুলেটর' : 'Age Calculator'}
+                            </span>
+                            <span className="text-[10px] uppercase font-black tracking-wider px-2 py-0.5 rounded-full bg-amber-300/20 text-[#FDE68A] border border-amber-300/45 shrink-0 leading-none">
+                                PRO
+                            </span>
+                        </h1>
+                        <p className="text-[11px] font-semibold text-[#FDE68A]/95 leading-[1.45] truncate overflow-visible">
+                            {language === 'bn' ? 'আপনার বয়স ও পূর্ণাঙ্গ জীবন পরিসংখ্যান' : 'Accurate age and complete life statistics'}
+                        </p>
+                    </div>
 
-                {/* Equal-width balance spacer for mathematical true horizontal center */}
-                <div className="w-10 h-10" aria-hidden="true" />
-            </div>
+                    {/* Equal-width balance spacer for mathematical true horizontal center */}
+                    <div className="w-10 h-10" aria-hidden="true" />
+                </div>
+            </header>
+
+            {/* Inner Body Content with Balanced Top Gap below Header */}
+            <div className="w-full flex flex-col space-y-3.5 px-2.5 pt-3.5">
 
             {/* Top Featured Hero Banner */}
             <div className="w-full px-5 py-4 rounded-3xl bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-700 text-white shadow-xl relative overflow-hidden flex items-center justify-between border border-emerald-400/30">
@@ -683,6 +695,7 @@ const AgeCalculator = ({ onBack }) => {
                 onCancel={handlePickerCancel}
                 onConfirm={confirmDatePicker}
             />
+            </div>
         </div>
     );
 };

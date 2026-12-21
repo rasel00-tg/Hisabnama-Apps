@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useState, memo } from 'react';
 import { ChevronDown } from 'lucide-react';
 
-const KEYPAD_FONT_FAMILY = "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
-const LABEL_FONT_FAMILY = "'Hind Siliguri', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
-const BRAND_FONT_FAMILY = "'AlinurTotsomo', 'Alinur Totsomo', 'Hind Siliguri', sans-serif";
+const KEYPAD_FONT_FAMILY = "'Anek Bangla', sans-serif";
+const LABEL_FONT_FAMILY = "'Anek Bangla', sans-serif";
+const BRAND_FONT_FAMILY = "'Anek Bangla', sans-serif";
 
 const DIGIT_ROWS = [
     ['1', '2', '3'],

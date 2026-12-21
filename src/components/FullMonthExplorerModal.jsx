@@ -5,7 +5,7 @@ import { ChevronLeft, ChevronRight, X as CloseIcon, RotateCcw, Check } from 'luc
 import { toBengaliNumber } from '../utils/bengaliUtils';
 import { ColorfulWallCalendarIcon } from './CalendarIcons';
 
-const CALENDAR_BN_FONT = "'CleanBengaliDigits', 'AlinurTatsamaNoDigits', 'Hind Siliguri', 'Noto Sans Bengali', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+const CALENDAR_BN_FONT = "'Anek Bangla', sans-serif";
 
 const MONTH_NAMES_BN = ['জানুয়ারি', 'ফেব্রুয়ারি', 'মার্চ', 'এপ্রিল', 'মে', 'জুন', 'জুলাই', 'আগস্ট', 'সেপ্টেম্বর', 'অক্টোবর', 'নভেম্বর', 'ডিসেম্বর'];
 const MONTH_NAMES_EN = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];

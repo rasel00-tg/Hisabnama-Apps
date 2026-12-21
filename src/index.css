@@ -1,41 +1,54 @@
-@import url('https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@300;400;500;600;700&family=Noto+Sans+Bengali:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800;900&family=Amiri:wght@400;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&display=swap');
 
+/* Global Offline Anek Bangla Regular Font (Vite-bundled into dist/assets/ with hash; explicit weights 300-900, zero unicode-range) */
 @font-face {
-  font-family: 'AlinurTotsomo';
-  src: url('/fonts/Li Alinur Tatsama ANSI V2.ttf') format('truetype'),
-       url('/font/li-alinur-tatsama.ttf') format('truetype');
-  font-weight: normal;
+  font-family: 'Anek Bangla';
+  src: url('./assets/fonts/AnekBangla-Regular.ttf') format('truetype');
+  font-weight: 300;
   font-style: normal;
   font-display: swap;
 }
-
 @font-face {
-  font-family: 'Alinur Totsomo';
-  src: url('/fonts/Li Alinur Tatsama ANSI V2.ttf') format('truetype'),
-       url('/font/li-alinur-tatsama.ttf') format('truetype');
-  font-weight: normal;
+  font-family: 'Anek Bangla';
+  src: url('./assets/fonts/AnekBangla-Regular.ttf') format('truetype');
+  font-weight: 400;
   font-style: normal;
   font-display: swap;
 }
-
-/* Dedicated scoped @font-face alias for Custom Ramadan Page: excludes Bengali digits U+09E6-09EF and ASCII */
 @font-face {
-  font-family: 'AlinurTatsamaNoDigits';
-  src: url('/font/li-alinur-tatsama.ttf') format('truetype');
-  font-weight: 100 900;
+  font-family: 'Anek Bangla';
+  src: url('./assets/fonts/AnekBangla-Regular.ttf') format('truetype');
+  font-weight: 500;
   font-style: normal;
   font-display: swap;
-  unicode-range: U+0980-09E5, U+09F0-09FF;
 }
-
-/* Dedicated clean tall Bengali digits (০-৯, U+09E6-09EF) for Custom Ramadan Page */
 @font-face {
-  font-family: 'CleanBengaliDigits';
-  src: local('Noto Sans Bengali'), local('Nirmala UI'), local('Kohinoor Bangla'), local('SolaimanLipi');
-  font-weight: 100 900;
+  font-family: 'Anek Bangla';
+  src: url('./assets/fonts/AnekBangla-Regular.ttf') format('truetype');
+  font-weight: 600;
   font-style: normal;
   font-display: swap;
-  unicode-range: U+09E6-09EF;
+}
+@font-face {
+  font-family: 'Anek Bangla';
+  src: url('./assets/fonts/AnekBangla-Regular.ttf') format('truetype');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Anek Bangla';
+  src: url('./assets/fonts/AnekBangla-Regular.ttf') format('truetype');
+  font-weight: 800;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Anek Bangla';
+  src: url('./assets/fonts/AnekBangla-Regular.ttf') format('truetype');
+  font-weight: 900;
+  font-style: normal;
+  font-display: swap;
 }
 
 @tailwind base;
@@ -43,22 +56,22 @@
 @tailwind utilities;
 
 @layer base {
-  html, body {
-    font-family: 'Hind Siliguri', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  html, body, #root {
+    font-family: 'Anek Bangla', sans-serif !important;
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
     overflow-x: clip;
     @apply bg-emerald-50 text-emerald-950;
   }
 
-  input, textarea, select {
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Hind Siliguri', sans-serif !important;
+  button, input, textarea, select {
+    font-family: 'Anek Bangla', sans-serif !important;
   }
 }
 
 @layer utilities {
   .font-sans, .font-english, .font-latin {
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
+    font-family: 'Anek Bangla', sans-serif !important;
   }
 
   .font-arabic, .font-arabic * {
@@ -173,7 +186,7 @@
     will-change: opacity;
   }
 
-  /* Scoped Bengali font stack for Custom Ramadan Page & Global Popup: separates Bengali digits (U+09E6-09EF) into CleanBengaliDigits while keeping Bengali letters in AlinurTatsamaNoDigits / Hind Siliguri */
+  /* Scoped global Anek Bangla font classes for Portals & Sub-pages */
   .ramadan-custom-page-font,
   .ramadan-custom-page-font div,
   .ramadan-custom-page-font span,
@@ -182,16 +195,7 @@
   .ramadan-custom-page-font h2,
   .ramadan-custom-page-font h3,
   .ramadan-custom-page-font button,
-  .ramadan-custom-page-font label {
-    font-family: 'CleanBengaliDigits', 'AlinurTatsamaNoDigits', 'Hind Siliguri', 'Noto Sans Bengali', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  }
-
-  .ramadan-custom-page-font .ramadan-en-time {
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
-    font-variant-numeric: tabular-nums;
-  }
-
-  /* Scoped Calendar & Explorer Bengali font stack (same AlinurTatsamaNoDigits + CleanBengaliDigits fix) */
+  .ramadan-custom-page-font label,
   .calendar-page-font,
   .calendar-page-font div,
   .calendar-page-font span,
@@ -201,7 +205,12 @@
   .calendar-page-font h3,
   .calendar-page-font button,
   .calendar-page-font label {
-    font-family: 'CleanBengaliDigits', 'AlinurTatsamaNoDigits', 'Hind Siliguri', 'Noto Sans Bengali', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-family: 'Anek Bangla', sans-serif;
+  }
+
+  .ramadan-custom-page-font .ramadan-en-time {
+    font-family: 'Anek Bangla', sans-serif !important;
+    font-variant-numeric: tabular-nums;
   }
 
   @keyframes calendarProgressShimmer {

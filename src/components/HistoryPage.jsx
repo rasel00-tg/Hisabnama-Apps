@@ -10,7 +10,7 @@ import { Filesystem, Directory } from '@capacitor/filesystem';
 const HISTORY_STORAGE_KEY = 'amar_hisab_cash_calculator_history';
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 const NOTES_LIST = [1000, 500, 200, 100, 50, 20, 10, 5, 2, 1];
-const HEADLINE_FONT_FAMILY = "'AlinurTotsomo', 'Alinur Totsomo', 'Hind Siliguri', sans-serif";
+const HEADLINE_FONT_FAMILY = "'Anek Bangla', sans-serif";
 
 // Memoized History Record Card for 60fps smooth list scrolling
 const HistoryRecordCard = memo(({ item, displayDate, language, onOpenDetail, onRequestDelete }) => {
@@ -239,14 +239,14 @@ const generateReceiptCanvas = async (item) => {
 
     // Title
     ctx.fillStyle = '#0f172a';
-    ctx.font = "bold 34px 'Hind Siliguri', 'Inter', sans-serif";
+    ctx.font = "bold 34px 'Anek Bangla', 'Inter', sans-serif";
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
     ctx.fillText('হিসাবনামা - স্মার্ট ইউটিলিটি অ্যাপ', headerTextX, currentY + 8);
 
     // Pure Bengali Subtitle (No Parentheses)
     ctx.fillStyle = '#047857';
-    ctx.font = "bold 20px 'Hind Siliguri', 'Inter', sans-serif";
+    ctx.font = "bold 20px 'Anek Bangla', 'Inter', sans-serif";
     ctx.fillText('ক্যাশ কাউন্টার রসিদ', headerTextX, currentY + 54);
 
     // Verified Badge (Top Right)
@@ -262,7 +262,7 @@ const generateReceiptCanvas = async (item) => {
     ctx.stroke();
 
     ctx.fillStyle = '#065f46';
-    ctx.font = "bold 18px 'Hind Siliguri', 'Inter', sans-serif";
+    ctx.font = "bold 18px 'Anek Bangla', 'Inter', sans-serif";
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('যাচাইকৃত রসিদ', badgeX + (badgeW / 2), badgeY + (badgeH / 2));
@@ -289,14 +289,14 @@ const generateReceiptCanvas = async (item) => {
     // Full Bengali Date & Time (মাসের পুরো নাম ও সকাল/দুপুর/বিকাল/রাত)
     const dateFormatted = item.timestamp ? formatBengaliFullDateTime(item.timestamp) : (item.formattedDate || formatBengaliFullDateTime(Date.now()));
     ctx.fillStyle = '#ecfdf5';
-    ctx.font = "bold 21px 'Hind Siliguri', 'Inter', sans-serif";
+    ctx.font = "bold 21px 'Anek Bangla', 'Inter', sans-serif";
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
     ctx.fillText(`তারিখ: ${dateFormatted}`, canvasWidth / 2, totalBoxY + 22);
 
     // Grand Total Amount
     ctx.fillStyle = '#fde047';
-    ctx.font = "bold 58px 'Hind Siliguri', 'Inter', sans-serif";
+    ctx.font = "bold 58px 'Anek Bangla', 'Inter', sans-serif";
     ctx.fillText(`৳${item.totalAmount.toLocaleString()}`, canvasWidth / 2, totalBoxY + 68);
 
     // Total Notes Pill
@@ -309,7 +309,7 @@ const generateReceiptCanvas = async (item) => {
     ctx.fill();
 
     ctx.fillStyle = '#022c22';
-    ctx.font = "bold 19px 'Hind Siliguri', 'Inter', sans-serif";
+    ctx.font = "bold 19px 'Anek Bangla', 'Inter', sans-serif";
     ctx.textBaseline = 'middle';
     ctx.fillText(`মোট নোট: ${item.totalNotes} টি`, canvasWidth / 2, notePillY + (notePillH / 2));
 
@@ -317,7 +317,7 @@ const generateReceiptCanvas = async (item) => {
 
     // 6. Detailed Breakdown Header (Pure Bengali, No Parentheses)
     ctx.fillStyle = '#334155';
-    ctx.font = "bold 23px 'Hind Siliguri', 'Inter', sans-serif";
+    ctx.font = "bold 23px 'Anek Bangla', 'Inter', sans-serif";
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
     ctx.fillText('নোটের বিস্তারিত হিসাব:', paddingX, currentY);
@@ -354,7 +354,7 @@ const generateReceiptCanvas = async (item) => {
 
         // Col 1: Note Size (Left)
         ctx.fillStyle = colors.text;
-        ctx.font = "bold 27px 'Hind Siliguri', 'Inter', sans-serif";
+        ctx.font = "bold 27px 'Anek Bangla', 'Inter', sans-serif";
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
         ctx.fillText(`৳${noteVal}`, paddingX + 28, midY);
@@ -373,14 +373,14 @@ const generateReceiptCanvas = async (item) => {
         ctx.stroke();
 
         ctx.fillStyle = colors.badgeText;
-        ctx.font = "bold 20px 'Hind Siliguri', 'Inter', sans-serif";
+        ctx.font = "bold 20px 'Anek Bangla', 'Inter', sans-serif";
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(`${count} টি`, canvasWidth / 2, midY);
 
         // Col 3: Subtotal (Right)
         ctx.fillStyle = colors.subtotal;
-        ctx.font = "bold 27px 'Hind Siliguri', 'Inter', sans-serif";
+        ctx.font = "bold 27px 'Anek Bangla', 'Inter', sans-serif";
         ctx.textAlign = 'right';
         ctx.textBaseline = 'middle';
         ctx.fillText(`৳${(noteVal * count).toLocaleString()}`, canvasWidth - paddingX - 28, midY);
@@ -400,7 +400,7 @@ const generateReceiptCanvas = async (item) => {
 
     // Disclaimer Text (Centered)
     ctx.fillStyle = '#64748b';
-    ctx.font = "bold 18px 'Hind Siliguri', 'Inter', sans-serif";
+    ctx.font = "bold 18px 'Anek Bangla', 'Inter', sans-serif";
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('এটা অটোমেটিক সিস্টেম জেনারেট রসিদ', canvasWidth / 2, currentY + 30);
@@ -416,7 +416,7 @@ const generateReceiptCanvas = async (item) => {
 
     // Right App Brand
     ctx.fillStyle = '#047857';
-    ctx.font = "bold 21px 'Hind Siliguri', 'Inter', sans-serif";
+    ctx.font = "bold 21px 'Anek Bangla', 'Inter', sans-serif";
     ctx.textAlign = 'right';
     ctx.textBaseline = 'middle';
     ctx.fillText('স্মার্ট হিসাবনামা অ্যাপ', canvasWidth - paddingX, footerTextY);
@@ -640,60 +640,66 @@ const HistoryPage = ({ onBack }) => {
             style={{
                 overscrollBehavior: 'contain',
             }}
-            className="min-h-screen min-h-[100dvh] space-y-5 pb-24 px-3 pt-2 font-siliguri max-w-2xl mx-auto"
+            className="min-h-screen min-h-[100dvh] pb-24 px-0 pt-0 font-siliguri max-w-2xl mx-auto"
         >
-            {/* Top Navigation Bar (True Center 3-Column Grid: 44px | 1fr | 44px) */}
-            <div className="grid grid-cols-[44px_1fr_44px] items-center gap-2">
-                <button
-                    type="button"
-                    onClick={onBack}
-                    style={{
-                        touchAction: 'manipulation',
-                        WebkitTapHighlightColor: 'transparent',
-                        transition: 'transform 100ms ease-out',
-                    }}
-                    className="w-11 h-11 bg-white dark:bg-gray-800 rounded-2xl shadow-md text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-gray-700 active:scale-[0.92] border border-emerald-500/15 flex items-center justify-center cursor-pointer"
-                    aria-label={language === 'bn' ? 'ফিরে যান' : 'Go Back'}
-                >
-                    <ArrowLeft size={21} />
-                </button>
-
-                {/* True-Centered Colorful Headline */}
-                <div className="flex flex-col items-center justify-center text-center min-w-0">
-                    <div className="inline-flex flex-col items-center px-3.5 py-1.5 rounded-2xl bg-gradient-to-r from-emerald-500/10 via-teal-500/12 to-cyan-500/10 dark:from-emerald-500/15 dark:via-teal-500/15 dark:to-cyan-500/15 border border-emerald-500/20 shadow-2xs">
-                        <h2
-                            style={{ fontFamily: HEADLINE_FONT_FAMILY }}
-                            className="text-xl sm:text-[22px] font-bold bg-gradient-to-r from-emerald-700 via-teal-600 to-cyan-600 dark:from-emerald-300 dark:via-teal-300 dark:to-cyan-300 bg-clip-text text-transparent leading-snug tracking-wide whitespace-nowrap"
-                        >
-                            {language === 'bn' ? 'ক্যাশ হিস্ট্রি রেকর্ড' : 'Cash History Records'}
-                        </h2>
-                        <span className="w-16 h-[3px] rounded-full bg-gradient-to-r from-emerald-500 via-teal-500 to-cyan-500 mt-0.5" />
-                    </div>
-                    <p className="text-[11px] text-gray-500 dark:text-gray-400 font-bold mt-1">
-                        {language === 'bn' ? 'সর্বশেষ ১ মাসের সংরক্ষিত হিসাব' : 'Last 1 month saved calculations'}
-                    </p>
-                </div>
-
-                {/* Balanced Right Column (44px) for Mathematical True Center */}
-                {historyList.length > 0 ? (
+            {/* Full-Bleed Colored Top Header (Exact match to Custom Ramadan, Age Calculator, Calculator & Calendar + Android Safe Area) */}
+            <header
+                style={{
+                    paddingTop: 'calc(max(env(safe-area-inset-top, 0px), 14px) + 12px)',
+                }}
+                className="calendar-page-font -mx-3 sm:-mx-4 w-[calc(100%+1.5rem)] sm:w-[calc(100%+2rem)] px-4 pb-3.5 bg-gradient-to-r from-[#0C2D48] via-[#0B3B3C] to-[#162447] text-white shadow-lg border-b border-amber-200/20 shrink-0"
+            >
+                <div className="max-w-2xl mx-auto grid grid-cols-[40px_1fr_40px] items-center gap-2">
                     <button
                         type="button"
-                        onClick={() => setShowClearAllModal(true)}
+                        onClick={onBack}
                         style={{
+                            fontFamily: 'inherit',
                             touchAction: 'manipulation',
                             WebkitTapHighlightColor: 'transparent',
-                            transition: 'transform 100ms ease-out',
+                            transition: 'transform 80ms ease-out',
                         }}
-                        className="w-11 h-11 rounded-2xl bg-rose-50 dark:bg-rose-950/35 hover:bg-rose-100 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-800/70 active:scale-[0.92] flex items-center justify-center shadow-xs cursor-pointer"
-                        title={language === 'bn' ? 'সব মুছুন' : 'Clear All'}
-                        aria-label={language === 'bn' ? 'সব মুছুন' : 'Clear All'}
+                        className="w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 active:scale-95 text-white border border-white/20 flex items-center justify-center cursor-pointer shrink-0"
+                        aria-label={language === 'bn' ? 'ফিরে যান' : 'Go Back'}
                     >
-                        <Trash2 size={18} />
+                        <ArrowLeft size={20} />
                     </button>
-                ) : (
-                    <div className="w-11 h-11" aria-hidden="true" />
-                )}
-            </div>
+
+                    {/* True-Centered Headline & Subtitle */}
+                    <div className="flex flex-col items-center justify-center text-center min-w-0">
+                        <h2 className="text-lg sm:text-xl font-black text-white tracking-wide leading-[1.45] truncate overflow-visible max-w-full">
+                            {language === 'bn' ? 'ক্যাশ হিস্ট্রি রেকর্ড' : 'Cash History Records'}
+                        </h2>
+                        <p className="text-[11px] font-semibold text-[#FDE68A]/95 leading-[1.45] truncate overflow-visible max-w-full">
+                            {language === 'bn' ? 'সর্বশেষ ১ মাসের সংরক্ষিত হিসাব' : 'Last 1 month saved calculations'}
+                        </p>
+                    </div>
+
+                    {/* Balanced Right Column (40px) for Mathematical True Center */}
+                    {historyList.length > 0 ? (
+                        <button
+                            type="button"
+                            onClick={() => setShowClearAllModal(true)}
+                            style={{
+                                fontFamily: 'inherit',
+                                touchAction: 'manipulation',
+                                WebkitTapHighlightColor: 'transparent',
+                                transition: 'transform 80ms ease-out',
+                            }}
+                            className="w-10 h-10 rounded-full bg-rose-500/25 hover:bg-rose-500/40 text-rose-100 border border-rose-300/35 active:scale-95 flex items-center justify-center shadow-xs cursor-pointer shrink-0"
+                            title={language === 'bn' ? 'সব মুছুন' : 'Clear All'}
+                            aria-label={language === 'bn' ? 'সব মুছুন' : 'Clear All'}
+                        >
+                            <Trash2 size={18} />
+                        </button>
+                    ) : (
+                        <div className="w-10 h-10 shrink-0" aria-hidden="true" />
+                    )}
+                </div>
+            </header>
+
+            {/* Body Content with Balanced Vertical Gap below Header */}
+            <div className="space-y-4 pt-3.5">
 
             {/* Summary Statistics Card */}
             <div className="p-5 rounded-3xl bg-gradient-to-br from-emerald-600 via-emerald-700 to-teal-800 text-white shadow-xl relative overflow-hidden">
@@ -780,6 +786,7 @@ const HistoryPage = ({ onBack }) => {
                     ))}
                 </div>
             )}
+            </div>
 
             {/* Modal: Full-Screen Item Detail View (React Portal -> document.body) */}
             {typeof document !== 'undefined' && createPortal(
@@ -795,7 +802,7 @@ const HistoryPage = ({ onBack }) => {
                                 setIsExpanded(false);
                             }}
                             style={{
-                                paddingTop: 'max(env(safe-area-inset-top, 0px), 12px)',
+                                paddingTop: 'calc(max(env(safe-area-inset-top, 0px), 14px) + 8px)',
                                 paddingBottom: 'max(env(safe-area-inset-bottom, 0px), 12px)',
                             }}
                             className="fixed inset-0 w-screen h-screen h-[100dvh] z-[9999] flex items-center justify-center p-3 sm:p-4 bg-black/65 backdrop-blur-xs font-siliguri"

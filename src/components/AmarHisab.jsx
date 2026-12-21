@@ -63,7 +63,7 @@ const HubToolCard = memo(({ item, language, onSelect }) => {
     );
 });
 
-const RECEIPT_BN_FONT = "'CleanBengaliDigits', 'AlinurTatsamaNoDigits', 'Hind Siliguri', 'Noto Sans Bengali', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+const RECEIPT_BN_FONT = "'Anek Bangla', sans-serif";
 const EN_MONTHS_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 // Deterministic clean receipt date & time formatter (isolates AM/PM so Bengali font never garbles it)
@@ -1189,31 +1189,38 @@ const AmarHisab = ({ onBack }) => {
         return 'text-5xl sm:text-6xl md:text-7xl';
     };
 
-    // Sub-header renderer with Scoped Receipt History button
+    // Sub-header renderer with Scoped Receipt History button (Matched Navy-Teal Header + Android Safe-Area)
     const renderSubPageHeader = (title, icon, onReset = null, scopedType = null) => {
         const scopedCount = scopedType 
             ? savedReceipts.filter(r => r.calculatorType === scopedType).length 
             : savedReceipts.length;
 
         return (
-            <div className="flex items-center justify-between px-2.5 py-2.5 bg-white dark:bg-gray-900 border border-gray-200/80 dark:border-gray-800 rounded-2xl mb-1.5 shadow-xs shrink-0 font-siliguri">
-                <div className="flex items-center space-x-2">
+            <header
+                style={{
+                    fontFamily: RECEIPT_BN_FONT,
+                    paddingTop: 'calc(max(env(safe-area-inset-top, 0px), 14px) + 12px)',
+                }}
+                className="calendar-page-font -mx-1 w-[calc(100%+0.5rem)] px-3.5 pb-3 mb-2.5 bg-gradient-to-r from-[#0C2D48] via-[#0B3B3C] to-[#162447] text-white shadow-lg border-b border-amber-200/20 flex items-center justify-between gap-2 shrink-0"
+            >
+                <div className="flex items-center space-x-2 min-w-0 flex-1">
                     <button
+                        type="button"
                         onClick={() => { triggerHaptics(); setSelectedTool('hub'); }}
-                        className="p-1.5 -ml-1 text-gray-700 dark:text-gray-200 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 rounded-xl transition-all active:scale-95 cursor-pointer flex items-center space-x-1"
+                        style={{ fontFamily: 'inherit', touchAction: 'manipulation', transition: 'transform 80ms ease-out' }}
+                        className="w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 active:scale-90 text-white border border-white/20 flex items-center justify-center cursor-pointer shrink-0"
                         title={t.backToHub}
+                        aria-label={t.backToHub}
                     >
-                        <ArrowLeft size={20} className="text-emerald-600 dark:text-emerald-400" />
-                        <span className="text-xs font-bold text-emerald-700 dark:text-emerald-400 hidden sm:inline">{t.backToHub}</span>
+                        <ArrowLeft size={19} />
                     </button>
-                    <div className="h-4 w-[1px] bg-gray-200 dark:bg-gray-700" />
-                    <div className="flex items-center space-x-2">
-                        {icon}
-                        <h2 className="text-base sm:text-lg font-black text-gray-900 dark:text-white truncate">{title}</h2>
+                    <div className="flex items-center space-x-2 min-w-0">
+                        <div className="shrink-0">{icon}</div>
+                        <h2 className="text-base sm:text-lg font-black text-white leading-[1.45] truncate overflow-visible">{title}</h2>
                     </div>
                 </div>
                 
-                <div className="flex items-center space-x-1.5">
+                <div className="flex items-center space-x-1.5 shrink-0">
                     {/* Scoped Receipts list button — Vibrant Colorful Pill */}
                     <button
                         type="button"
@@ -1223,11 +1230,11 @@ const AmarHisab = ({ onBack }) => {
                             setShowReceiptHistory(true); 
                         }}
                         style={{ touchAction: 'manipulation', transition: 'transform 80ms ease-out' }}
-                        className="px-3 py-1.5 bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-600 hover:from-emerald-500 hover:to-cyan-500 text-white rounded-full shadow-md shadow-emerald-600/25 cursor-pointer inline-flex items-center space-x-1.5 text-xs font-bold relative active:scale-95 border border-emerald-400/30"
+                        className="px-2.5 py-1.5 bg-gradient-to-r from-emerald-500 via-teal-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-white rounded-full shadow-md shadow-black/25 cursor-pointer inline-flex items-center space-x-1 text-xs font-bold relative active:scale-95 border border-white/25 shrink-0"
                         title={t.receiptHistory}
                     >
                         <ReceiptActionIcon size={16} />
-                        <span className="hidden sm:inline leading-[1.4]">{t.receiptHistory}</span>
+                        <span className="leading-[1.4] overflow-visible">{language === 'bn' ? 'রসিদ' : 'Receipts'}</span>
                         {scopedCount > 0 && (
                             <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-amber-300 text-emerald-950 text-[10px] font-black inline-flex items-center justify-center leading-none">
                                 {formatNumber(scopedCount)}
@@ -1235,17 +1242,19 @@ const AmarHisab = ({ onBack }) => {
                         )}
                     </button>
 
-                    {onReset && (
+                    {typeof onReset === 'function' && (
                         <button
+                            type="button"
                             onClick={onReset}
-                            className="p-1.5 px-2 bg-red-50 hover:bg-red-100 dark:bg-rose-950/40 text-red-500 dark:text-rose-400 rounded-xl transition-all cursor-pointer flex items-center space-x-1 text-xs font-bold active:scale-95"
+                            style={{ touchAction: 'manipulation', transition: 'transform 80ms ease-out' }}
+                            className="p-1.5 px-2.5 bg-white/15 hover:bg-white/25 text-rose-200 border border-white/20 rounded-full cursor-pointer inline-flex items-center space-x-1 text-xs font-bold active:scale-95 shrink-0"
                         >
-                            <RotateCcw size={14} />
-                            <span>{t.clear}</span>
+                            <RotateCcw size={13} />
+                            <span className="hidden sm:inline">{t.clear}</span>
                         </button>
                     )}
                 </div>
-            </div>
+            </header>
         );
     };
 
@@ -1525,25 +1534,47 @@ const AmarHisab = ({ onBack }) => {
                         exit={{ opacity: 0, y: -8 }}
                         transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
                         style={{ overscrollBehavior: 'contain' }}
-                        className="w-full flex flex-col items-center justify-start overflow-y-auto overscroll-contain no-scrollbar pb-24 px-1"
+                        className="w-full flex flex-col items-center justify-start overflow-y-auto overscroll-contain no-scrollbar pb-24 px-0"
                     >
-                        {/* Topbar Action Bar (Clean Minimal AppBar Row) */}
-                        <div className="flex items-center justify-between pt-2 pb-1 px-1 shrink-0 w-full">
-                            {onBack ? (
-                                <button
-                                    type="button"
-                                    onClick={() => { triggerHaptics(); onBack(); }}
-                                    style={{ touchAction: 'manipulation' }}
-                                    className="p-1.5 -ml-1 text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-2xl transition-transform duration-75 active:scale-95 cursor-pointer flex items-center space-x-1.5 text-xs font-bold"
-                                    title={language === 'bn' ? 'হোমে ফিরুন' : 'Back to Home'}
-                                >
-                                    <ArrowLeft size={18} className="text-gray-700 dark:text-gray-200" />
-                                    <span className={`${language === 'bn' ? 'font-totsomo' : 'font-sans'} hidden sm:inline`}>{language === 'bn' ? 'হোমে ফিরুন' : 'Back'}</span>
-                                </button>
-                            ) : <div />}
+                        {/* Full-Bleed Colored Top Header (Exact match to Custom Ramadan & Age Calculator Header + Android Safe Area) */}
+                        <header
+                            style={{
+                                fontFamily: RECEIPT_BN_FONT,
+                                paddingTop: 'calc(max(env(safe-area-inset-top, 0px), 14px) + 12px)',
+                            }}
+                            className="calendar-page-font w-full px-3.5 pb-3.5 bg-gradient-to-r from-[#0C2D48] via-[#0B3B3C] to-[#162447] text-white shadow-lg border-b border-amber-200/20 shrink-0"
+                        >
+                            <div className="max-w-lg mx-auto flex items-center justify-between gap-2">
+                                {/* Left: Circular Translucent Back Button */}
+                                {onBack ? (
+                                    <button
+                                        type="button"
+                                        onClick={() => { triggerHaptics(); onBack(); }}
+                                        style={{ fontFamily: 'inherit', touchAction: 'manipulation', transition: 'transform 80ms ease-out' }}
+                                        className="w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 active:scale-90 text-white border border-white/20 flex items-center justify-center cursor-pointer shrink-0"
+                                        title={language === 'bn' ? 'হোমে ফিরুন' : 'Back to Home'}
+                                        aria-label={language === 'bn' ? 'হোমে ফিরুন' : 'Back to Home'}
+                                    >
+                                        <ArrowLeft size={20} />
+                                    </button>
+                                ) : (
+                                    <div className="w-10 h-10 shrink-0" aria-hidden="true" />
+                                )}
 
-                            <div className="flex items-center space-x-1.5">
-                                {/* Saved Receipts List Button — Vibrant Colorful Gradient Pill */}
+                                {/* Center: Hub Title & Subtitle */}
+                                <div className="min-w-0 flex-1 text-center px-1">
+                                    <div className="inline-flex items-center justify-center gap-1.5 max-w-full leading-[1.45] overflow-visible">
+                                        <HubBadgeIcon size={20} />
+                                        <h1 className="text-lg sm:text-xl font-black text-white tracking-wide truncate overflow-visible">
+                                            {t.hubTitle}
+                                        </h1>
+                                    </div>
+                                    <p className="text-[11px] font-semibold text-[#FDE68A]/95 leading-[1.45] truncate overflow-visible">
+                                        {t.hubSubtitle}
+                                    </p>
+                                </div>
+
+                                {/* Right: Vibrant Colorful "রশিদ" Button */}
                                 <button
                                     type="button"
                                     onClick={() => { triggerHaptics(); setShowReceiptHistory(true); }}
@@ -1553,10 +1584,10 @@ const AmarHisab = ({ onBack }) => {
                                         transition: 'transform 80ms ease-out, box-shadow 150ms ease-out',
                                         fontFamily: RECEIPT_BN_FONT,
                                     }}
-                                    className="px-3.5 py-1.5 bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-600 hover:from-emerald-500 hover:to-cyan-500 text-white rounded-full border border-emerald-400/40 shadow-md shadow-emerald-600/30 active:scale-95 cursor-pointer inline-flex items-center space-x-1.5 text-xs sm:text-[13px] font-bold relative overflow-visible"
+                                    className="px-3 py-1.5 bg-gradient-to-r from-emerald-500 via-teal-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-white rounded-full border border-white/25 shadow-md shadow-black/25 active:scale-95 cursor-pointer inline-flex items-center space-x-1 text-xs font-bold relative shrink-0 overflow-visible"
                                     title={language === 'bn' ? 'সংরক্ষিত রসিদ তালিকা' : 'Saved Receipts List'}
                                 >
-                                    <ReceiptActionIcon size={17} />
+                                    <ReceiptActionIcon size={16} />
                                     <span className="leading-[1.45] overflow-visible">{language === 'bn' ? 'রসিদ' : 'Receipts'}</span>
                                     {savedReceipts.length > 0 && (
                                         <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-amber-300 text-emerald-950 text-[10px] font-black inline-flex items-center justify-center leading-none shadow-xs">
@@ -1565,26 +1596,10 @@ const AmarHisab = ({ onBack }) => {
                                     )}
                                 </button>
                             </div>
-                        </div>
-
-                        {/* Compact & Centered Hero Headline Section (With Colorful Hub Badge) */}
-                        <div className="flex flex-col items-center justify-center text-center mt-1 sm:mt-1.5 mb-2.5 px-2 shrink-0">
-                            <div className="inline-flex items-center space-x-2 mb-0.5">
-                                <HubBadgeIcon size={24} />
-                                <h1 className={`${language === 'bn' ? 'font-totsomo' : 'font-sans'} text-xl sm:text-2xl font-black text-gray-900 dark:text-white tracking-tight`}>
-                                    {t.hubTitle}
-                                </h1>
-                                <span className="text-[10px] uppercase font-extrabold tracking-wider px-2 py-0.5 rounded-full bg-purple-100 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 border border-purple-300/60 dark:border-purple-800/80 shadow-2xs">
-                                    {language === 'bn' ? 'টুলস' : 'TOOLS'}
-                                </span>
-                            </div>
-                            <p className={`${language === 'bn' ? 'font-totsomo' : 'font-sans'} text-xs font-semibold text-gray-500 dark:text-gray-400 max-w-sm`}>
-                                {t.hubSubtitle}
-                            </p>
-                        </div>
+                        </header>
 
                         {/* 10 Modern App-Icon Grid Cards (Memoized Uniform 3-Column Grid) */}
-                        <div className="w-full pt-0.5 pb-4">
+                        <div className="w-full px-2 pt-3 pb-4">
                             <div className="grid grid-cols-3 gap-2 sm:gap-2.5 w-full auto-rows-fr">
                                 {hubTools.map((item) => (
                                     <HubToolCard

@@ -1,5 +1,5 @@
 import React, { useState, useContext, useMemo, useRef, useEffect, useCallback, memo } from 'react';
-import { RotateCcw } from 'lucide-react';
+import { ArrowLeft, RotateCcw } from 'lucide-react';
 import { AppContext } from '../context/AppContext';
 import { toBengaliNumber } from '../utils/bengaliUtils';
 import FullMonthExplorerModal from './FullMonthExplorerModal';
@@ -13,7 +13,7 @@ import {
     ColorfulYearTrackerIcon,
 } from './CalendarIcons';
 
-const CALENDAR_BN_FONT = "'CleanBengaliDigits', 'AlinurTatsamaNoDigits', 'Hind Siliguri', 'Noto Sans Bengali', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+const CALENDAR_BN_FONT = "'Anek Bangla', sans-serif";
 const WHEEL_ITEM_WIDTH = 74;
 
 // Helper: Day of year (existing calculation logic preserved 100%)
@@ -152,7 +152,7 @@ const HalfWheelDayCard = memo(({ item, isCenterSelected, language, isDark, onTap
     );
 });
 
-const CustomCalendar = () => {
+const CustomCalendar = ({ onBack }) => {
     const { language, theme } = useContext(AppContext);
     const isDark = theme === 'dark';
 
@@ -393,13 +393,52 @@ const CustomCalendar = () => {
     return (
         <div
             style={{ fontFamily: CALENDAR_BN_FONT }}
-            className="calendar-page-font max-w-md mx-auto px-0 pb-28 select-none min-h-[calc(100vh-env(safe-area-inset-top,0px)-5.5rem)] flex flex-col justify-start items-center relative w-full space-y-3.5"
+            className="calendar-page-font max-w-md mx-auto px-0 pb-28 select-none min-h-[calc(100vh-env(safe-area-inset-top,0px)-5.5rem)] flex flex-col justify-start items-center relative w-full"
         >
+            {/* Full-Bleed Colored Top Header (Exact match to Custom Ramadan, Age Calculator & Calculator Hub + Android Safe Area) */}
+            <header
+                style={{
+                    fontFamily: CALENDAR_BN_FONT,
+                    paddingTop: 'calc(max(env(safe-area-inset-top, 0px), 14px) + 12px)',
+                }}
+                className="calendar-page-font w-[calc(100%+2rem)] -mx-4 px-4 pb-3.5 bg-gradient-to-r from-[#0C2D48] via-[#0B3B3C] to-[#162447] text-white shadow-lg border-b border-amber-200/20 shrink-0 z-30"
+            >
+                <div className="max-w-lg mx-auto grid grid-cols-[40px_1fr_40px] items-center gap-2">
+                    <div className="flex items-center justify-start">
+                        {onBack ? (
+                            <button
+                                type="button"
+                                onClick={onBack}
+                                style={{ fontFamily: 'inherit', touchAction: 'manipulation', transition: 'transform 80ms ease-out' }}
+                                className="w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 active:scale-90 text-white border border-white/20 flex items-center justify-center cursor-pointer"
+                                title={language === 'bn' ? 'ফিরে যান' : 'Go Back'}
+                                aria-label={language === 'bn' ? 'ফিরে যান' : 'Go Back'}
+                            >
+                                <ArrowLeft size={20} />
+                            </button>
+                        ) : (
+                            <div className="w-10 h-10" aria-hidden="true" />
+                        )}
+                    </div>
+
+                    <div className="text-center min-w-0">
+                        <h1 className="text-lg sm:text-xl font-black text-white tracking-wide leading-[1.45] truncate overflow-visible">
+                            {language === 'bn' ? 'স্মার্ট ক্যালেন্ডার' : 'Smart Calendar'}
+                        </h1>
+                        <p className="text-[11px] font-semibold text-[#FDE68A]/95 leading-[1.45] truncate overflow-visible">
+                            {language === 'bn' ? 'দিন ট্র্যাকার ও মাসের পূর্ণাঙ্গ অগ্রগতি' : 'Day tracker & monthly progress'}
+                        </p>
+                    </div>
+
+                    <div className="w-10 h-10" aria-hidden="true" />
+                </div>
+            </header>
+
             {/* ===================================================================== */}
             {/* SECTION 1: HALF-WHEEL SEMI-CIRCULAR ARC CALENDAR DIAL                 */}
             {/* ===================================================================== */}
             <div
-                className={`w-[calc(100%+2rem)] -mx-4 pt-4 pb-3 border-b relative overflow-hidden flex flex-col items-center transition-colors duration-300 ${
+                className={`w-[calc(100%+2rem)] -mx-4 pt-3.5 pb-3 mb-3.5 border-b relative overflow-hidden flex flex-col items-center transition-colors duration-300 ${
                     isDark
                         ? 'bg-gradient-to-b from-slate-950 via-indigo-950/60 to-gray-950 border-indigo-500/20 shadow-[0_20px_50px_rgba(0,0,0,0.6)]'
                         : 'bg-gradient-to-b from-indigo-50/90 via-white to-emerald-50/40 border-indigo-100/90 shadow-sm'

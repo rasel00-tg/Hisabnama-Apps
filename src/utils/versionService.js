@@ -1,7 +1,7 @@
 import { Capacitor } from '@capacitor/core';
 import { Browser } from '@capacitor/browser';
 
-export const CURRENT_APP_VERSION = '2.7.6';
+export const CURRENT_APP_VERSION = '2.7.7';
 export const APP_PACKAGE_ID = 'com.hisabnama.app';
 
 /**

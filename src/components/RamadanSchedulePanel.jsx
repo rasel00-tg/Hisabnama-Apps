@@ -4,7 +4,8 @@ import { toBengaliNumber } from '../utils/bengaliUtils';
 import { getDynamicRamadanEidState, getBengaliOrdinal, getEnglishOrdinal } from '../utils/hijriCalendarUtils';
 import { resolveEffectiveRamadanDayTimes } from '../utils/notificationService';
 
-const WAQT_NAME_FONT = "'AlinurTotsomo', 'Alinur Totsomo', 'Hind Siliguri', sans-serif";
+// Global offline Hind Siliguri font stack
+const WAQT_NAME_FONT = "'Anek Bangla', sans-serif";
 
 // Realistic Colorful Sehri Crescent & Lantern SVG
 export const SehriLanternColorIcon = ({ size = 28 }) => (

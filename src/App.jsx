@@ -221,7 +221,7 @@ function App() {
       case 'history': return <HistoryPage onBack={() => setActiveTab('cash')} />;
       case 'age': return <AgeCalculator onBack={() => setActiveTab('cash')} />;
       case 'islamic': return <IslamicFeatures onBack={() => setActiveTab('cash')} />;
-      case 'calendar': return <CustomCalendar />;
+      case 'calendar': return <CustomCalendar onBack={() => setActiveTab('cash')} />;
       case 'amar_hisab': return <AmarHisab onBack={() => setActiveTab('cash')} />;
       case 'support': return <Support />;
       case 'privacy_policy': return <PrivacyPolicy onBack={() => setActiveTab('cash')} />;
@@ -229,7 +229,7 @@ function App() {
     }
   };
 
-  const isFullscreenTab = activeTab === 'cash' || activeTab === 'calendar' || activeTab === 'amar_hisab' || activeTab === 'history' || activeTab === 'age' || activeTab === 'islamic';
+  const isFullscreenTab = activeTab === 'cash' || activeTab === 'calendar' || activeTab === 'amar_hisab' || activeTab === 'history' || activeTab === 'age' || activeTab === 'islamic' || activeTab === 'privacy_policy';
 
   return (
     <ErrorBoundary>

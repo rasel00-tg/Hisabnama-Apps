@@ -272,7 +272,7 @@ const Support = () => {
             message: trimmedMessage,
             time: currentTime,
             app_name: 'হিসাবনামা (Hisabnama)',
-            app_version: '2.7.6'
+            app_version: '2.7.7'
         };
 
         try {
@@ -312,7 +312,7 @@ const Support = () => {
                         rating: ratingText,
                         message: trimmedMessage,
                         submitted_at: currentTime,
-                        app_version: '2.7.6'
+                        app_version: '2.7.7'
                     })
                 });
 
@@ -334,9 +334,7 @@ const Support = () => {
         }
     };
 
-    const FONT_FAMILY = language === 'bn' 
-        ? "'Hind Siliguri', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" 
-        : "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Hind Siliguri', sans-serif";
+    const FONT_FAMILY = "'Anek Bangla', sans-serif";
 
     return (
         <div 
@@ -539,7 +537,7 @@ const Support = () => {
                 <div className="inline-flex items-center space-x-1.5 px-3 py-0.5 rounded-full bg-gray-100 dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700">
                     <ShieldCheck size={12} className="text-emerald-500" />
                     <span className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-                        {t.version} v{language === 'bn' ? toBengaliNumber('2.7.6') : '2.7.6'}
+                        {t.version} v{language === 'bn' ? toBengaliNumber('2.7.7') : '2.7.7'}
                     </span>
                 </div>
                 <p className="text-[9px] text-gray-400 dark:text-gray-500 mt-1 font-semibold uppercase tracking-widest">
@@ -608,7 +606,7 @@ const Support = () => {
                                             if (validationError) setValidationError('');
                                         }}
                                         placeholder={t.namePlaceholder}
-                                        style={{ fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Hind Siliguri', sans-serif" }}
+                                        style={{ fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Anek Bangla', sans-serif" }}
                                         className={`w-full px-3.5 py-2.5 rounded-xl text-xs sm:text-sm border transition-all duration-200 outline-hidden font-sans ${
                                             theme === 'dark'
                                                 ? 'bg-gray-800/90 border-gray-700 text-gray-100 placeholder-gray-500 focus:border-emerald-500'
@@ -635,7 +633,7 @@ const Support = () => {
                                             if (validationError) setValidationError('');
                                         }}
                                         placeholder={t.emailPlaceholder}
-                                        style={{ fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Hind Siliguri', sans-serif" }}
+                                        style={{ fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Anek Bangla', sans-serif" }}
                                         className={`w-full px-3.5 py-2.5 rounded-xl text-xs sm:text-sm border transition-all duration-200 outline-hidden font-sans ${
                                             theme === 'dark'
                                                 ? 'bg-gray-800/90 border-gray-700 text-gray-100 placeholder-gray-500 focus:border-emerald-500'
@@ -699,7 +697,7 @@ const Support = () => {
                                             if (validationError) setValidationError('');
                                         }}
                                         placeholder={t.messagePlaceholder}
-                                        style={{ fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Hind Siliguri', sans-serif" }}
+                                        style={{ fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Anek Bangla', sans-serif" }}
                                         className={`w-full p-3 rounded-xl text-xs sm:text-sm border transition-all duration-200 resize-none outline-hidden font-sans ${
                                             theme === 'dark'
                                                 ? 'bg-gray-800/90 border-gray-700 text-gray-100 placeholder-gray-500 focus:border-emerald-500'

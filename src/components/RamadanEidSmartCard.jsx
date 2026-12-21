@@ -8,7 +8,8 @@ import {
     formatCompactEventDate,
 } from '../utils/hijriCalendarUtils';
 
-const WAQT_NAME_FONT = "'AlinurTotsomo', 'Alinur Totsomo', 'Hind Siliguri', sans-serif";
+// Global offline Hind Siliguri font stack
+const WAQT_NAME_FONT = "'Anek Bangla', sans-serif";
 
 const formatEnglishTime = (dateObj) => {
     if (!dateObj) return '--:--';
@@ -66,7 +67,7 @@ const IsolatedCountdown = memo(({ mode, targetTimestamp, fajrTime, maghribTime, 
                 </span>
                 <div className="flex items-center justify-center space-x-2 sm:space-x-3 w-full max-w-xs mx-auto">
                     <div className="bg-black/30 backdrop-blur-sm rounded-2xl py-2 px-3 border border-amber-200/20 text-center flex-1 shadow-inner">
-                        <span className="text-2xl sm:text-3xl font-black font-mono leading-none block text-white tabular-nums">
+                        <span className="text-2xl sm:text-3xl font-black leading-none block text-white tabular-nums">
                             {language === 'bn' ? toBengaliNumber(hrs) : hrs}
                         </span>
                         <span className="text-[10px] font-bold text-[#FDE68A]/85 block uppercase mt-1">
@@ -75,7 +76,7 @@ const IsolatedCountdown = memo(({ mode, targetTimestamp, fajrTime, maghribTime, 
                     </div>
                     <span className="font-black text-[#FDE68A]/75 text-lg">:</span>
                     <div className="bg-black/30 backdrop-blur-sm rounded-2xl py-2 px-3 border border-amber-200/20 text-center flex-1 shadow-inner">
-                        <span className="text-2xl sm:text-3xl font-black font-mono leading-none block text-white tabular-nums">
+                        <span className="text-2xl sm:text-3xl font-black leading-none block text-white tabular-nums">
                             {language === 'bn' ? toBengaliNumber(mins) : mins}
                         </span>
                         <span className="text-[10px] font-bold text-[#FDE68A]/85 block uppercase mt-1">
@@ -84,7 +85,7 @@ const IsolatedCountdown = memo(({ mode, targetTimestamp, fajrTime, maghribTime, 
                     </div>
                     <span className="font-black text-[#FDE68A]/75 text-lg">:</span>
                     <div className="bg-black/30 backdrop-blur-sm rounded-2xl py-2 px-3 border border-amber-200/20 text-center flex-1 shadow-inner">
-                        <span className="text-2xl sm:text-3xl font-black font-mono leading-none block text-[#FDE68A] tabular-nums">
+                        <span className="text-2xl sm:text-3xl font-black leading-none block text-[#FDE68A] tabular-nums">
                             {language === 'bn' ? toBengaliNumber(secs) : secs}
                         </span>
                         <span className="text-[10px] font-bold text-[#FDE68A]/85 block uppercase mt-1">
@@ -107,7 +108,7 @@ const IsolatedCountdown = memo(({ mode, targetTimestamp, fajrTime, maghribTime, 
     return (
         <div className="grid grid-cols-4 gap-1.5 sm:gap-2 w-full max-w-xs mx-auto">
             <div className="bg-black/30 backdrop-blur-sm rounded-2xl py-2 px-1.5 border border-amber-200/20 text-center shadow-inner">
-                <span className="text-xl sm:text-2xl font-black font-mono leading-none block text-[#FDE68A] tabular-nums">
+                <span className="text-xl sm:text-2xl font-black leading-none block text-[#FDE68A] tabular-nums">
                     {language === 'bn' ? toBengaliNumber(days) : days}
                 </span>
                 <span className="text-[9.5px] font-bold text-white/80 block mt-1">
@@ -115,7 +116,7 @@ const IsolatedCountdown = memo(({ mode, targetTimestamp, fajrTime, maghribTime, 
                 </span>
             </div>
             <div className="bg-black/30 backdrop-blur-sm rounded-2xl py-2 px-1.5 border border-amber-200/20 text-center shadow-inner">
-                <span className="text-xl sm:text-2xl font-black font-mono leading-none block text-white tabular-nums">
+                <span className="text-xl sm:text-2xl font-black leading-none block text-white tabular-nums">
                     {language === 'bn' ? toBengaliNumber(hrs) : hrs}
                 </span>
                 <span className="text-[9.5px] font-bold text-white/80 block mt-1">
@@ -123,7 +124,7 @@ const IsolatedCountdown = memo(({ mode, targetTimestamp, fajrTime, maghribTime, 
                 </span>
             </div>
             <div className="bg-black/30 backdrop-blur-sm rounded-2xl py-2 px-1.5 border border-amber-200/20 text-center shadow-inner">
-                <span className="text-xl sm:text-2xl font-black font-mono leading-none block text-white tabular-nums">
+                <span className="text-xl sm:text-2xl font-black leading-none block text-white tabular-nums">
                     {language === 'bn' ? toBengaliNumber(mins) : mins}
                 </span>
                 <span className="text-[9.5px] font-bold text-white/80 block mt-1">
@@ -131,7 +132,7 @@ const IsolatedCountdown = memo(({ mode, targetTimestamp, fajrTime, maghribTime, 
                 </span>
             </div>
             <div className="bg-black/30 backdrop-blur-sm rounded-2xl py-2 px-1.5 border border-amber-200/20 text-center shadow-inner">
-                <span className="text-xl sm:text-2xl font-black font-mono leading-none block text-[#FDE68A] tabular-nums">
+                <span className="text-xl sm:text-2xl font-black leading-none block text-[#FDE68A] tabular-nums">
                     {language === 'bn' ? toBengaliNumber(secs) : secs}
                 </span>
                 <span className="text-[9.5px] font-bold text-white/80 block mt-1">

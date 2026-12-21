@@ -18,8 +18,8 @@ import {
 } from '../utils/notificationService';
 import { SehriLanternColorIcon, IftarSunsetColorIcon } from './RamadanSchedulePanel';
 
-// Scoped Bengali font stack: CleanBengaliDigits (U+09E6-09EF) for crisp tall ০-৯ + AlinurTatsamaNoDigits (excludes ০-৯) + Hind Siliguri / Noto Sans Bengali
-const GLOBAL_BN_FONT = "'CleanBengaliDigits', 'AlinurTatsamaNoDigits', 'Hind Siliguri', 'Noto Sans Bengali', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+// Global offline Hind Siliguri font stack
+const GLOBAL_BN_FONT = "'Anek Bangla', sans-serif";
 const SEHRI_PRESET_MINS = [5, 10, 15, 30, 45, 60];
 const IFTAR_PRESET_MINS = [5, 10, 15, 30];
 const RAMADAN_DAYS = Array.from({ length: 30 }, (_, i) => i + 1);

@@ -12,7 +12,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 const Settings = ({ setActiveTab }) => {
     const { language, setLanguage, theme, setTheme } = useContext(AppContext);
     const [notificationsEnabled, setNotificationsEnabled] = useState(false);
-    const [appVersion] = useState('2.7.6');
+    const [appVersion] = useState('2.7.7');
     const cardRef = useRef(null);
     const [isDownloading, setIsDownloading] = useState(false);
     const [testNotifToast, setTestNotifToast] = useState(false);
@@ -329,7 +329,7 @@ const Settings = ({ setActiveTab }) => {
                     style={{
                         width: '600px',
                         height: '350px',
-                        fontFamily: "'Alinur Totsomo', 'Hind Siliguri', sans-serif"
+                        fontFamily: "'Anek Bangla', sans-serif"
                     }}
                     className="bg-gradient-to-br from-emerald-700 via-teal-800 to-emerald-950 p-8 rounded-[2.5rem] text-white shadow-2xl flex flex-col justify-between relative overflow-hidden border border-white/20"
                 >

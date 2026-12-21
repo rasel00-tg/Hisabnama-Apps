@@ -23,9 +23,10 @@ export default {
                 },
             },
             fontFamily: {
-                siliguri: ['"Hind Siliguri"', '"AlinurTotsomo"', 'sans-serif'],
-                totsomo: ['"AlinurTotsomo"', '"Hind Siliguri"', 'sans-serif'],
-                sans: ['"Inter"', '-apple-system', 'BlinkMacSystemFont', '"Segoe UI"', 'Roboto', 'sans-serif'],
+                siliguri: ['"Anek Bangla"', 'sans-serif'],
+                totsomo: ['"Anek Bangla"', 'sans-serif'],
+                sans: ['"Anek Bangla"', 'sans-serif'],
+                mono: ['"Anek Bangla"', 'sans-serif'],
             },
             animation: {
                 'fade-in': 'fadeIn 0.5s ease-out forwards',

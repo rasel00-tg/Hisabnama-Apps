@@ -29,7 +29,8 @@ import {
     MeaningBadgeIcon,
 } from './PrayerIcons';
 
-const WAQT_NAME_FONT = "'AlinurTotsomo', 'Alinur Totsomo', 'Hind Siliguri', sans-serif";
+// Global offline Hind Siliguri font stack
+const WAQT_NAME_FONT = "'Anek Bangla', sans-serif";
 
 // Helper: Format Jamaat time strictly in English digits (0-9) e.g. "05:20 AM"
 const formatEnglishTime = (dateObj) => {
@@ -47,21 +48,21 @@ const formatEnglishTime = (dateObj) => {
 const CountdownDigitBoxes = memo(({ hrVal, minVal, secVal, language, t }) => (
     <div className="flex items-center justify-center space-x-2 sm:space-x-3 w-full max-w-xs mx-auto">
         <div className="bg-black/30 backdrop-blur-sm rounded-2xl py-2 px-3 sm:py-2.5 sm:px-4 border border-amber-200/20 text-center flex-1 shadow-inner">
-            <span className="text-2xl sm:text-3xl font-black font-mono leading-none block text-white tabular-nums drop-shadow-xs">
+            <span className="text-2xl sm:text-3xl font-black leading-none block text-white tabular-nums drop-shadow-xs">
                 {language === 'bn' ? toBengaliNumber(hrVal) : hrVal}
             </span>
             <span className="text-[10px] font-bold text-[#FDE68A]/85 block uppercase mt-1">{t.hr}</span>
         </div>
         <span className="font-black text-[#FDE68A]/75 text-lg sm:text-xl">:</span>
         <div className="bg-black/30 backdrop-blur-sm rounded-2xl py-2 px-3 sm:py-2.5 sm:px-4 border border-amber-200/20 text-center flex-1 shadow-inner">
-            <span className="text-2xl sm:text-3xl font-black font-mono leading-none block text-white tabular-nums drop-shadow-xs">
+            <span className="text-2xl sm:text-3xl font-black leading-none block text-white tabular-nums drop-shadow-xs">
                 {language === 'bn' ? toBengaliNumber(minVal) : minVal}
             </span>
             <span className="text-[10px] font-bold text-[#FDE68A]/85 block uppercase mt-1">{t.min}</span>
         </div>
         <span className="font-black text-[#FDE68A]/75 text-lg sm:text-xl">:</span>
         <div className="bg-black/30 backdrop-blur-sm rounded-2xl py-2 px-3 sm:py-2.5 sm:px-4 border border-amber-200/20 text-center flex-1 shadow-inner">
-            <span className="text-2xl sm:text-3xl font-black font-mono leading-none block text-[#FDE68A] tabular-nums drop-shadow-xs">
+            <span className="text-2xl sm:text-3xl font-black leading-none block text-[#FDE68A] tabular-nums drop-shadow-xs">
                 {language === 'bn' ? toBengaliNumber(secVal) : secVal}
             </span>
             <span className="text-[10px] font-bold text-[#FDE68A]/85 block uppercase mt-1">{t.sec}</span>
@@ -1305,7 +1306,7 @@ const IslamicFeatures = ({ onBack }) => {
                             exit={{ opacity: 0 }}
                             transition={{ duration: 0.2 }}
                             onClick={() => setShowDistrictList(false)}
-                            className="fixed inset-0 w-screen h-screen h-[100dvh] bg-black/70 backdrop-blur-xs z-[9999] flex items-center justify-center p-4 font-siliguri"
+                            className={`fixed inset-0 w-screen h-screen h-[100dvh] bg-black/70 backdrop-blur-xs z-[9999] flex items-center justify-center p-4 ${language === 'en' ? 'font-sans' : 'calendar-page-font'}`}
                         >
                             <motion.div
                                 initial={{ scale: 0.93, opacity: 0 }}
@@ -1429,7 +1430,7 @@ const IslamicFeatures = ({ onBack }) => {
                                     paddingTop: 'max(env(safe-area-inset-top, 0px), 0px)',
                                     paddingBottom: 'max(env(safe-area-inset-bottom, 0px), 16px)',
                                 }}
-                                className="fixed inset-0 w-screen h-screen h-[100dvh] z-[9999] bg-emerald-50 dark:bg-gray-950 flex flex-col font-siliguri select-none"
+                                className={`fixed inset-0 w-screen h-screen h-[100dvh] z-[9999] bg-emerald-50 dark:bg-gray-950 flex flex-col select-none ${language === 'en' ? 'font-sans' : 'calendar-page-font'}`}
                             >
                                 {/* Vibrant Top Header Bar */}
                                 <div className={`w-full px-4 py-3.5 ${waqtTheme.activeBg} shadow-lg shrink-0`}>

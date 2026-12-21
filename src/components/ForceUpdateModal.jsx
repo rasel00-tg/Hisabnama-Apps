@@ -6,7 +6,7 @@ import { App as CapacitorApp } from '@capacitor/app';
 import { openPlayStore, CURRENT_APP_VERSION } from '../utils/versionService';
 import { toBengaliNumber } from '../utils/bengaliUtils';
 
-const UPDATE_BN_FONT = "'CleanBengaliDigits', 'AlinurTatsamaNoDigits', 'Hind Siliguri', 'Noto Sans Bengali', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+const UPDATE_BN_FONT = "'Anek Bangla', sans-serif";
 
 // Realistic Multi-Tone Colorful Play Store + App Update Badge SVG Icon (Zero AI Sparkles)
 const ColorfulPlayStoreUpdateIcon = ({ size = 60 }) => (

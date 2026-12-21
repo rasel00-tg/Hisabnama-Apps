@@ -13,7 +13,7 @@ import { Haptics, ImpactStyle } from '@capacitor/haptics';
 import CustomNumericKeypad from './CustomNumericKeypad';
 
 // Consistent live timer font stack ensuring 100% flawless Unicode Bengali numbers and Latin text
-const TIMER_FONT_FAMILY = "'Hind Siliguri', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+const TIMER_FONT_FAMILY = "'Anek Bangla', sans-serif";
 
 // Color-coded palettes for each note
 const NOTE_ROW_PALETTES = {
@@ -273,30 +273,28 @@ const CashCalculator = ({ onOpenHistory }) => {
         return () => clearTimeout(timer);
     }, [isKeyboardVisible, focusedNote]);
 
-    // Scroll-linked progressive fade-out for Total Calculation card (60fps, zero re-renders)
+    // Sticky Total Calculation card progressive scroll highlight (--scroll-p: 0 -> 1 over 0..110px, 60fps, zero re-renders)
     useEffect(() => {
         const scrollEl = scrollContainerRef.current;
         const cardEl = totalCardWrapperRef.current;
         if (!scrollEl || !cardEl) return;
 
         let rafId = null;
+        const HIGHLIGHT_DISTANCE = 110;
 
-        const updateOpacity = () => {
+        const updateScrollProgress = () => {
             rafId = null;
-            const fadeDistance = Math.min(180, Math.max(140, cardEl.offsetHeight || 160));
-            const progress = Math.min(1, Math.max(0, scrollEl.scrollTop / fadeDistance));
-            const opacity = 1 - progress;
-            cardEl.style.opacity = String(opacity);
-            cardEl.style.pointerEvents = opacity <= 0.05 ? 'none' : '';
+            const progress = Math.min(1, Math.max(0, scrollEl.scrollTop / HIGHLIGHT_DISTANCE));
+            cardEl.style.setProperty('--scroll-p', progress.toFixed(3));
         };
 
         const handleScroll = () => {
             if (rafId === null) {
-                rafId = window.requestAnimationFrame(updateOpacity);
+                rafId = window.requestAnimationFrame(updateScrollProgress);
             }
         };
 
-        updateOpacity();
+        updateScrollProgress();
         scrollEl.addEventListener('scroll', handleScroll, { passive: true });
 
         return () => {
@@ -456,7 +454,7 @@ const CashCalculator = ({ onOpenHistory }) => {
         setIsDownloading(true);
 
         try {
-            // 1. Ensure all fonts ('Hind Siliguri' and Bengali typography) are fully loaded
+            // 1. Ensure all fonts ('Anek Bangla' and Bengali typography) are fully loaded
             if (document.fonts && document.fonts.ready) {
                 await document.fonts.ready;
             }
@@ -1092,12 +1090,17 @@ const CashCalculator = ({ onOpenHistory }) => {
                 )}
             </AnimatePresence>
 
-            {/* 1. Combined Fixed Header & Total Money Counter Card (Sticky Top) */}
+            {/* 1. Combined Sticky Top Bar & Total Money Counter Card (Always Visible + Progressive Scroll Highlight) */}
             <header 
                 ref={totalCardWrapperRef}
                 onPointerDown={handleTotalCardPointerDown}
-                style={{ fontFamily: TIMER_FONT_FAMILY, opacity: 1, willChange: 'opacity', touchAction: 'pan-y' }}
-                className="relative overflow-hidden flex-none w-full z-30 px-3.5 pt-[max(env(safe-area-inset-top,0px),10px)] pb-4 home-crimson-radar-bg text-white shadow-xl shadow-red-950/35 border-b border-rose-200/25 rounded-b-[2rem]"
+                style={{
+                    fontFamily: TIMER_FONT_FAMILY,
+                    '--scroll-p': 0,
+                    paddingTop: 'calc(max(env(safe-area-inset-top, 0px), 10px) + 4px)',
+                    touchAction: 'pan-y',
+                }}
+                className="sticky top-0 overflow-hidden flex-none w-full z-30 px-3.5 pb-4 home-crimson-radar-bg text-white shadow-xl shadow-red-950/35 border-b border-rose-200/25 rounded-b-[2rem]"
             >
                 {/* 90° Rotated Landscape Crimson Radar Rings & Glowing Corner Arcs (z-0, GPU-isolated, pointer-events-none) */}
                 <div
@@ -1115,9 +1118,19 @@ const CashCalculator = ({ onOpenHistory }) => {
                     <span className="home-crimson-radar-ring" style={{ animationDelay: '1.4s' }} />
                     <span className="home-crimson-radar-ring" style={{ animationDelay: '2.1s' }} />
 
-                    {/* Soft Readability Vignette Scrim */}
-                    <div className="absolute inset-0 bg-black/15" />
+                    {/* Dynamic Contrast Scrim: smoothly deepens 0.10 -> 0.32 as user scrolls */}
+                    <div
+                        className="absolute inset-0 bg-black"
+                        style={{ opacity: 'calc(0.10 + var(--scroll-p, 0) * 0.22)', willChange: 'opacity' }}
+                    />
                 </div>
+
+                {/* Bottom Scroll-Linked Elevation Highlight Rim (fades in with --scroll-p) */}
+                <div
+                    className="absolute bottom-0 inset-x-6 h-[2px] rounded-full bg-gradient-to-r from-transparent via-[#FEF08A]/75 to-transparent pointer-events-none z-20"
+                    style={{ opacity: 'var(--scroll-p, 0)', willChange: 'opacity' }}
+                    aria-hidden="true"
+                />
 
                 {/* Zero-Rerender Touch Shockwave Overlay Layer (z-[5], pointer-events-none) */}
                 <div
@@ -1247,42 +1260,76 @@ const CashCalculator = ({ onOpenHistory }) => {
                         </div>
                     </div>
 
-                    {/* Integrated Total Money Counter Section (Always English Digits) */}
-                    <div className="pt-2 border-t border-white/15 text-center space-y-1">
-                        <p 
-                            style={{ fontFamily: TIMER_FONT_FAMILY, textShadow: '0 1px 4px rgba(0,0,0,0.26)' }}
-                            className="text-rose-100/95 text-xs font-bold leading-none"
-                        >
-                            {t.totalMoney}
-                        </p>
-                        <h2 
-                            style={{ fontFamily: TIMER_FONT_FAMILY, textShadow: '0 2px 12px rgba(0,0,0,0.35)' }}
-                            className="text-[2.6rem] sm:text-5xl font-black tabular-nums text-white whitespace-nowrap overflow-hidden text-ellipsis leading-tight tracking-tight"
-                        >
-                            ৳{totalAmount.toLocaleString('en-US')}
-                        </h2>
-                        <div className="flex justify-center items-center space-x-2 pt-0.5">
-                            <p 
-                                style={{ fontFamily: TIMER_FONT_FAMILY, textShadow: '0 1px 4px rgba(0,0,0,0.26)' }}
-                                className="text-rose-100/95 text-xs sm:text-sm font-bold flex items-center leading-normal"
-                            >
-                                <span>{t.totalNotes}:</span>
-                                <span 
-                                    style={{ fontFamily: TIMER_FONT_FAMILY }}
-                                    className="text-[#FEF08A] text-xs sm:text-sm font-black ml-1.5"
-                                >
-                                    {totalNotes.toLocaleString('en-US')} {language === 'en' ? 'Notes' : 'টি'}
-                                </span>
-                            </p>
-                        </div>
-                        {/* In Words Amount */}
-                        <div className="pt-0.5 flex justify-center items-center px-2">
+                    {/* Integrated Total Money Counter Section (Always Visible + Progressive Scroll Highlight) */}
+                    <div className="relative pt-2 pb-1.5 px-2.5 border-t border-white/15 text-center space-y-1 rounded-2xl">
+                        {/* Pre-rendered Glass Highlight Back-Pill (smoothly fades in with --scroll-p, zero layout shift) */}
+                        <div
+                            className="absolute inset-x-0 top-1.5 bottom-0 rounded-2xl bg-black/25 border border-[rgba(255,240,180,0.42)] shadow-[0_0_20px_rgba(254,240,138,0.18)] pointer-events-none"
+                            style={{ opacity: 'var(--scroll-p, 0)', willChange: 'opacity' }}
+                            aria-hidden="true"
+                        />
+
+                        <div className="relative z-10 space-y-1">
                             <p 
                                 style={{ fontFamily: TIMER_FONT_FAMILY, textShadow: '0 1px 4px rgba(0,0,0,0.28)' }}
-                                className="text-[#FFE4E6] font-bold text-xs sm:text-[13px] leading-snug tracking-normal text-center"
+                                className="text-rose-100/95 text-xs font-bold leading-none"
                             >
-                                {amountInWords(totalAmount, language)}
+                                {t.totalMoney}
                             </p>
+                            <div
+                                style={{
+                                    transform: 'scale(calc(1 + var(--scroll-p, 0) * 0.045)) translateZ(0)',
+                                    willChange: 'transform',
+                                }}
+                                className="relative inline-block max-w-full"
+                            >
+                                {/* Base Crisp Total Amount */}
+                                <h2 
+                                    style={{
+                                        fontFamily: TIMER_FONT_FAMILY,
+                                        textShadow: '0 2px 12px rgba(0,0,0,0.38)',
+                                    }}
+                                    className="text-[2.6rem] sm:text-5xl font-black tabular-nums text-white whitespace-nowrap overflow-hidden text-ellipsis leading-tight tracking-tight"
+                                >
+                                    ৳{totalAmount.toLocaleString('en-US')}
+                                </h2>
+                                {/* Progressive Golden-White Highlight Glow Overlay (GPU opacity only) */}
+                                <span
+                                    aria-hidden="true"
+                                    style={{
+                                        fontFamily: TIMER_FONT_FAMILY,
+                                        opacity: 'var(--scroll-p, 0)',
+                                        textShadow: '0 0 18px rgba(254,240,138,0.75), 0 2px 10px rgba(0,0,0,0.45)',
+                                        willChange: 'opacity',
+                                    }}
+                                    className="absolute inset-0 text-[2.6rem] sm:text-5xl font-black tabular-nums text-[#FFFDF2] whitespace-nowrap overflow-hidden text-ellipsis leading-tight tracking-tight pointer-events-none select-none"
+                                >
+                                    ৳{totalAmount.toLocaleString('en-US')}
+                                </span>
+                            </div>
+                            <div className="flex justify-center items-center space-x-2 pt-0.5">
+                                <p 
+                                    style={{ fontFamily: TIMER_FONT_FAMILY, textShadow: '0 1px 4px rgba(0,0,0,0.28)' }}
+                                    className="text-rose-100/95 text-xs sm:text-sm font-bold flex items-center leading-normal"
+                                >
+                                    <span>{t.totalNotes}:</span>
+                                    <span 
+                                        style={{ fontFamily: TIMER_FONT_FAMILY, textShadow: '0 0 10px rgba(254,240,138,0.45)' }}
+                                        className="text-[#FEF08A] text-xs sm:text-sm font-black ml-1.5"
+                                    >
+                                        {totalNotes.toLocaleString('en-US')} {language === 'en' ? 'Notes' : 'টি'}
+                                    </span>
+                                </p>
+                            </div>
+                            {/* In Words Amount */}
+                            <div className="pt-0.5 flex justify-center items-center px-2">
+                                <p 
+                                    style={{ fontFamily: TIMER_FONT_FAMILY, textShadow: '0 1px 5px rgba(0,0,0,0.32)' }}
+                                    className="text-[#FFE4E6] font-bold text-xs sm:text-[13px] leading-snug tracking-normal text-center"
+                                >
+                                    {amountInWords(totalAmount, language)}
+                                </p>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -1371,29 +1418,56 @@ const CashCalculator = ({ onOpenHistory }) => {
                         })}
                     </div>
 
-                    {/* Action Buttons Row ("সংরক্ষণ করুন" & "মুছে ফেলুন") */}
-                    <div className="px-3 pt-3.5 pb-2 grid grid-cols-2 gap-2.5 w-full">
+                    {/* Action Buttons Row ("সেভ করুন" & "ক্লিয়ার করুন") */}
+                    <div className="calendar-page-font px-3 pt-3.5 pb-2 grid grid-cols-2 gap-2.5 w-full">
                         <button
+                            type="button"
                             onClick={(e) => {
                                 e.stopPropagation();
                                 handleSaveHistory();
                             }}
-                            style={{ fontFamily: TIMER_FONT_FAMILY }}
-                            className="flex items-center justify-center space-x-1.5 text-emerald-700 dark:text-emerald-300 bg-emerald-100 dark:bg-emerald-950/50 hover:bg-emerald-200 dark:hover:bg-emerald-900/60 border border-emerald-300 dark:border-emerald-700 py-2.5 rounded-xl transition-all text-xs sm:text-sm font-black shadow-xs active:scale-98 font-siliguri cursor-pointer"
+                            style={{
+                                touchAction: 'manipulation',
+                                WebkitTapHighlightColor: 'transparent',
+                                transition: 'transform 80ms ease-out',
+                            }}
+                            className="flex items-center justify-center gap-2 whitespace-nowrap text-emerald-800 dark:text-emerald-200 bg-emerald-100/95 dark:bg-emerald-950/60 hover:bg-emerald-200/90 dark:hover:bg-emerald-900/70 border border-emerald-300/90 dark:border-emerald-700/80 py-2.5 px-3 rounded-xl text-[13px] sm:text-sm font-black shadow-xs active:scale-95 cursor-pointer leading-[1.45] overflow-visible"
                         >
-                            <Save size={16} />
-                            <span>{language === 'bn' ? 'সংরক্ষণ করুন' : 'Save'}</span>
+                            <span className="p-1 rounded-lg bg-white/95 dark:bg-gray-900/90 border border-emerald-200/80 dark:border-emerald-800/70 shadow-2xs flex items-center justify-center shrink-0">
+                                {/* Realistic Multi-Tone Colorful Floppy-Save SVG Icon */}
+                                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                                    <path d="M4 5.5C4 4.12 5.12 3 6.5 3H16.2L20 6.8V18.5C20 19.88 18.88 21 17.5 21H6.5C5.12 21 4 19.88 4 18.5V5.5Z" fill="#059669" />
+                                    <rect x="7.5" y="3.5" width="7.5" height="5.5" rx="1.2" fill="#FDE047" />
+                                    <rect x="12.2" y="4.8" width="1.6" height="3" rx="0.6" fill="#065F46" />
+                                    <rect x="6.5" y="12.2" width="11" height="7.3" rx="1.5" fill="#FFFFFF" />
+                                    <path d="M8.8 15.8L10.8 17.6L15.2 13.8" stroke="#0EA5E9" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                                </svg>
+                            </span>
+                            <span className="leading-[1.45] overflow-visible">{language === 'bn' ? 'সেভ করুন' : 'Save'}</span>
                         </button>
                         <button
+                            type="button"
                             onClick={(e) => {
                                 e.stopPropagation();
                                 handleReset();
                             }}
-                            style={{ fontFamily: TIMER_FONT_FAMILY }}
-                            className="flex items-center justify-center space-x-1.5 text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/30 hover:bg-rose-100 dark:hover:bg-rose-900/40 border border-rose-200 dark:border-rose-800 py-2.5 rounded-xl transition-all text-xs sm:text-sm font-bold shadow-xs active:scale-98 font-siliguri cursor-pointer"
+                            style={{
+                                touchAction: 'manipulation',
+                                WebkitTapHighlightColor: 'transparent',
+                                transition: 'transform 80ms ease-out',
+                            }}
+                            className="flex items-center justify-center gap-2 whitespace-nowrap text-rose-700 dark:text-rose-200 bg-rose-100/85 dark:bg-rose-950/50 hover:bg-rose-200/80 dark:hover:bg-rose-900/60 border border-rose-300/80 dark:border-rose-800/80 py-2.5 px-3 rounded-xl text-[13px] sm:text-sm font-black shadow-xs active:scale-95 cursor-pointer leading-[1.45] overflow-visible"
                         >
-                            <RotateCcw size={16} />
-                            <span>{t.clear}</span>
+                            <span className="p-1 rounded-lg bg-white/95 dark:bg-gray-900/90 border border-rose-200/80 dark:border-rose-800/70 shadow-2xs flex items-center justify-center shrink-0">
+                                {/* Realistic Multi-Tone Colorful Eraser / Clear SVG Icon */}
+                                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                                    <path d="M14.3 4.3C15.1 3.5 16.4 3.5 17.2 4.3L20.7 7.8C21.5 8.6 21.5 9.9 20.7 10.7L12.4 19H7.2L3.8 15.6C3 14.8 3 13.5 3.8 12.7L14.3 4.3Z" fill="#EF4444" />
+                                    <path d="M9.6 8.1L16.3 14.8L12.4 19H7.2L3.8 15.6C3 14.8 3 13.5 3.8 12.7L9.6 8.1Z" fill="#F59E0B" />
+                                    <path d="M8.8 9.2L15.1 15.5" stroke="#FFFFFF" strokeWidth="1.8" strokeLinecap="round" />
+                                    <rect x="6" y="18.6" width="14" height="2.4" rx="1.2" fill="#FB7185" />
+                                </svg>
+                            </span>
+                            <span className="leading-[1.45] overflow-visible">{language === 'bn' ? 'ক্লিয়ার করুন' : 'Clear'}</span>
                         </button>
                     </div>
                 </div>

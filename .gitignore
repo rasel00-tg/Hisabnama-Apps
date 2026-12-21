@@ -22,3 +22,13 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Keystores, Secrets & Android Release Binaries
+*.jks
+*.keystore
+key.properties
+.env
+.env.*
+*.aab
+*.apk
+android/app/build/
